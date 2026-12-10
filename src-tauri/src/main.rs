@@ -37,6 +37,7 @@ fn main() {
         .manage(cmd::roblox::RobloxState::new())
         .manage(cmd::launch::LaunchState::default())
         .manage(cmd::servers::ServersState::default())
+        .manage(cmd::utils::UtilsState::default())
         .invoke_handler(cmd::handler())
         .setup(|app| {
             cmd::login::sweep();
@@ -44,6 +45,7 @@ fn main() {
             if let Err(e) = cmd::launch::apply_multi(app.handle(), multi) {
                 eprintln!("multi-instance: {e}");
             }
+            cmd::utils::start_refresh_timer(app.handle().clone());
             shell::build_tray(app.handle())?;
             if let Err(e) = app.global_shortcut().register(SHOW_HOTKEY) {
                 eprintln!("hotkey {SHOW_HOTKEY}: {e}");

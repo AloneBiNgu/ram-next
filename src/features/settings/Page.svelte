@@ -8,6 +8,7 @@
   import SecuritySettings from "../accounts/SecuritySettings.svelte";
   import LaunchSettings from "./LaunchSettings.svelte";
   import ServerSettings from "./ServerSettings.svelte";
+  import AccountSettings from "./AccountSettings.svelte";
 </script>
 
 <Page title={t("nav.settings")}>
@@ -47,6 +48,7 @@
       />
     </SettingRow>
     <SecuritySettings />
+    <AccountSettings />
     <LaunchSettings />
     <ServerSettings />
   </div>

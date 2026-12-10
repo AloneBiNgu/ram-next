@@ -32,6 +32,9 @@ pub struct Urls {
     pub develop: String,
     pub avatar: String,
     pub presence: String,
+    pub accountsettings: String,
+    pub groups: String,
+    pub inventory: String,
 }
 
 impl Default for Urls {
@@ -47,6 +50,9 @@ impl Default for Urls {
             develop: "https://develop.roblox.com".into(),
             avatar: "https://avatar.roblox.com".into(),
             presence: "https://presence.roblox.com".into(),
+            accountsettings: "https://accountsettings.roblox.com".into(),
+            groups: "https://groups.roblox.com".into(),
+            inventory: "https://inventory.roblox.com".into(),
         }
     }
 }
@@ -65,7 +71,10 @@ impl Urls {
             gamejoin: b.clone(),
             develop: b.clone(),
             avatar: b.clone(),
-            presence: b,
+            presence: b.clone(),
+            accountsettings: b.clone(),
+            groups: b.clone(),
+            inventory: b,
         }
     }
 }
@@ -95,7 +104,7 @@ impl From<RobloxError> for AppError {
     }
 }
 
-fn network(e: reqwest::Error) -> RobloxError {
+pub(crate) fn network(e: reqwest::Error) -> RobloxError {
     // Without the URL: it never holds a cookie, but query strings are noise in a toast.
     RobloxError::Network(e.without_url().to_string())
 }
@@ -148,9 +157,11 @@ impl Client {
         self.csrf.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn once(
         &self,
         cookie: Option<&str>,
+        tracker: Option<&str>,
         method: &Method,
         url: &str,
         body: Option<&serde_json::Value>,
@@ -158,8 +169,12 @@ impl Client {
     ) -> Result<Response, RobloxError> {
         let mut req = self.http.request(method.clone(), url);
         if let Some(c) = cookie {
-            let mut v =
-                HeaderValue::from_str(&format!(".ROBLOSECURITY={c}")).map_err(|_| RobloxError::CookieInvalid)?;
+            // `RBXEventTrackerV2` carries the BrowserTrackerID some apis.roblox.com services want with the session.
+            let jar = match tracker {
+                Some(t) => format!(".ROBLOSECURITY={c}; RBXEventTrackerV2=browserid={t}"),
+                None => format!(".ROBLOSECURITY={c}"),
+            };
+            let mut v = HeaderValue::from_str(&jar).map_err(|_| RobloxError::CookieInvalid)?;
             v.set_sensitive(true);
             req = req.header(COOKIE, v);
             if let Some(t) = self.csrf().get(&key(c)) {
@@ -195,15 +210,29 @@ impl Client {
         body: Option<&serde_json::Value>,
         referer: Option<&str>,
     ) -> Result<Response, RobloxError> {
-        let res = self.once(cookie, &method, url, body, referer).await?;
+        check(self.send_raw(cookie, None, method, url, body, referer).await?)
+    }
+
+    /// Sends with the CSRF retry but without the status check, for callers that read Roblox's error body.
+    /// `tracker` adds the account's BrowserTrackerID cookie.
+    pub(crate) async fn send_raw(
+        &self,
+        cookie: Option<&str>,
+        tracker: Option<&str>,
+        method: Method,
+        url: &str,
+        body: Option<&serde_json::Value>,
+        referer: Option<&str>,
+    ) -> Result<Response, RobloxError> {
+        let res = self.once(cookie, tracker, &method, url, body, referer).await?;
         if res.status() == StatusCode::FORBIDDEN
             && let Some(c) = cookie
             && let Some(token) = res.headers().get(CSRF).and_then(|v| v.to_str().ok())
         {
             self.csrf().insert(key(c), token.to_owned());
-            return check(self.once(cookie, &method, url, body, referer).await?);
+            return self.once(cookie, tracker, &method, url, body, referer).await;
         }
-        check(res)
+        Ok(res)
     }
 
     pub(crate) async fn json<T: DeserializeOwned>(
@@ -232,14 +261,18 @@ fn secs(res: &Response, name: impl reqwest::header::AsHeaderName) -> Option<u64>
     res.headers().get(name)?.to_str().ok()?.trim().parse().ok()
 }
 
+/// How long a 429 asks to wait. Roblox sends `retry-after: 5` even when the window (`x-ratelimit-reset`) has a minute
+/// left (servers list, checked live 2026-12-11: `x-ratelimit-limit: 3;w=60`): wait for the later one.
+pub(crate) fn retry_after(res: &Response) -> Option<u64> {
+    secs(res, RETRY_AFTER).max(secs(res, "x-ratelimit-reset"))
+}
+
 fn check(res: Response) -> Result<Response, RobloxError> {
     match res.status() {
         s if s.is_success() => Ok(res),
         StatusCode::UNAUTHORIZED => Err(RobloxError::CookieInvalid),
-        // Roblox sends `retry-after: 5` even when the window (`x-ratelimit-reset`) has a minute left
-        // (servers list, checked live 2026-12-11: `x-ratelimit-limit: 3;w=60`): wait for the later one.
         StatusCode::TOO_MANY_REQUESTS => Err(RobloxError::RateLimited {
-            retry_after: secs(&res, RETRY_AFTER).max(secs(&res, "x-ratelimit-reset")),
+            retry_after: retry_after(&res),
         }),
         s => Err(RobloxError::Roblox { status: s.as_u16() }),
     }

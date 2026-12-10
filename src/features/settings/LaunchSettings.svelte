@@ -1,9 +1,10 @@
 <script lang="ts">
   import { t, type Key } from "../../lib/i18n/index.svelte";
-  import { settings, saveSettings, type LaunchSettings } from "../../lib/settings.svelte";
+  import { settings, saveSettings, clampInt, type LaunchSettings } from "../../lib/settings.svelte";
   import Switch from "../../lib/ui/Switch.svelte";
-  import Input from "../../lib/ui/Input.svelte";
   import SettingRow from "../../lib/ui/SettingRow.svelte";
+  import SettingInput from "../../lib/ui/SettingInput.svelte";
+  import SettingsHeading from "../../lib/ui/SettingsHeading.svelte";
   import Prompt from "../../lib/ui/Prompt.svelte";
 
   type Flag = "async_join" | "auto_close_last" | "unlock_fps" | "shuffle_lowest";
@@ -28,8 +29,7 @@
   const set = (patch: Partial<LaunchSettings>, errorKey?: Key) => saveSettings({ launch: { ...settings.launch, ...patch } }, errorKey);
 
   function setNum(key: Num, raw: string, min: number, max: number) {
-    const n = Math.round(Number(raw));
-    set({ [key]: Number.isFinite(n) ? Math.min(Math.max(n, min), max) : settings.launch[key] });
+    set({ [key]: clampInt(raw, min, max, settings.launch[key]) });
   }
 
   // Turning multi-instance on always goes through the risk warning first.
@@ -39,7 +39,7 @@
   }
 </script>
 
-<h2>{t("settings.launch")}</h2>
+<SettingsHeading>{t("settings.launch")}</SettingsHeading>
 <SettingRow label={t("settings.multi")} hint={t("settings.multiHint")}>
   <Switch bind:checked={() => settings.launch.multi_instance, setMulti} label={t("settings.multi")} />
 </SettingRow>
@@ -49,22 +49,35 @@
   </SettingRow>
 {/each}
 {#each NUMS as [key, label, hint, min, max] (key)}
-  <SettingRow label={t(label)} hint={t(hint)} for="set-{key}">
-    <div class="num">
-      <Input id="set-{key}" type="number" inputmode="numeric" {min} {max} value={String(settings.launch[key])} onchange={(e) => setNum(key, e.currentTarget.value, min, max)} />
-    </div>
-  </SettingRow>
+  <SettingInput
+    id="set-{key}"
+    size="num"
+    type="number"
+    inputmode="numeric"
+    {min}
+    {max}
+    label={t(label)}
+    hint={t(hint)}
+    value={settings.launch[key]}
+    onchange={(v) => setNum(key, v, min, max)}
+  />
 {/each}
-<SettingRow label={t("settings.customSettings")} hint={t("settings.customSettingsHint")} for="set-custom">
-  <div class="txt">
-    <Input id="set-custom" value={settings.launch.custom_client_settings} placeholder="C:\…\ClientAppSettings.json" onchange={(e) => set({ custom_client_settings: e.currentTarget.value.trim() })} />
-  </div>
-</SettingRow>
-<SettingRow label={t("settings.locale")} hint={t("settings.localeHint")} for="set-locale">
-  <div class="num">
-    <Input id="set-locale" value={settings.launch.locale} onchange={(e) => set({ locale: e.currentTarget.value.trim() || "en_us" })} />
-  </div>
-</SettingRow>
+<SettingInput
+  id="set-custom"
+  label={t("settings.customSettings")}
+  hint={t("settings.customSettingsHint")}
+  value={settings.launch.custom_client_settings}
+  placeholder="C:\…\ClientAppSettings.json"
+  onchange={(v) => set({ custom_client_settings: v.trim() })}
+/>
+<SettingInput
+  id="set-locale"
+  size="num"
+  label={t("settings.locale")}
+  hint={t("settings.localeHint")}
+  value={settings.launch.locale}
+  onchange={(v) => set({ locale: v.trim() || "en_us" })}
+/>
 <SettingRow label={t("settings.devMode")} hint={t("settings.devModeHint")}>
   <Switch
     checked={settings.general.dev_mode}
@@ -82,17 +95,3 @@
   onconfirm={() => set({ multi_instance: true }, "settings.multiFailed")}
 />
 
-<style>
-  h2 {
-    font: 590 13px/20px var(--disp);
-    color: var(--t1);
-    margin: 28px 0 4px;
-  }
-  .num {
-    flex: 0 0 96px;
-  }
-  .txt {
-    flex: 0 1 260px;
-    min-width: 160px;
-  }
-</style>

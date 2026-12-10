@@ -7,6 +7,7 @@ pub mod roblox;
 pub mod servers;
 mod settings;
 mod shell;
+pub mod utils;
 
 /// The one command list. Each slice adds its `mod <feature>;` above and appends its own commands here.
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
@@ -50,5 +51,18 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         servers::games_universe,
         servers::outfits_list,
         servers::outfits_wear,
+        utils::utils_overview,
+        utils::utils_change_password,
+        utils::utils_change_email,
+        utils::utils_set_privacy,
+        utils::utils_pin,
+        utils::utils_set_display_name,
+        utils::utils_blocked,
+        utils::utils_block,
+        utils::utils_unblock_all,
+        utils::utils_sign_out,
+        utils::utils_join_group,
+        utils::utils_cancel,
+        utils::bulk_check,
     ]
 }

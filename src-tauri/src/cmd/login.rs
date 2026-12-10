@@ -282,14 +282,19 @@ async fn set_session(w: &WebviewWindow, cookie: Secret) -> AppResult<()> {
 /// Opens roblox.com signed in as the account, in an isolated window.
 #[tauri::command]
 pub async fn browser_open(app: AppHandle, state: State<'_, AccountsState>, id: u64) -> AppResult<()> {
+    open_as(&app, &state, id, HOME_URL).await
+}
+
+/// Opens `url` (a roblox.com page) signed in as account `id`, in an isolated window.
+pub(crate) async fn open_as(app: &AppHandle, state: &AccountsState, id: u64, url: &str) -> AppResult<()> {
     let (cookie, name) = state.with_open(|s| {
         s.get(id)
             .map(|a| (a.cookie.clone(), a.username.clone()))
             .ok_or_else(|| AppError::new("account_not_found", id.to_string()))
     })?;
-    let w = isolated(&app, "browser", &format!("Roblox · {name}"), "about:blank", None)?;
+    let w = isolated(app, "browser", &format!("Roblox · {name}"), "about:blank", None)?;
     set_session(&w, cookie).await?;
-    w.navigate(HOME_URL.parse().expect("static url"))
+    w.navigate(url.parse().map_err(|_| AppError::new("window", "bad url"))?)
         .map_err(|e| AppError::new("window", e.to_string()))
 }
 

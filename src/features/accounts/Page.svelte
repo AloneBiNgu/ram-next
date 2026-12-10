@@ -45,15 +45,18 @@
   import DetailPanel from "./DetailPanel.svelte";
   import Prompt from "../../lib/ui/Prompt.svelte";
   import QuickLoginDialog from "./QuickLoginDialog.svelte";
+  import UtilsDialog from "./UtilsDialog.svelte";
+  import BulkDialog from "./BulkDialog.svelte";
+  import { bulk } from "./utils.svelte";
   import { login, openAdd } from "./AddMenu.svelte";
   import { ALIAS_MAX, DESCRIPTION_MAX, browserOpen, copyCookie, copyText, drag, loadHeadshots, loginOpen, refresh, remove, reorder, setGroup, update, view } from "./store.svelte";
   import { AGING_DAYS, minutesAgo, minutesSince, swatch } from "./format";
   import { showInfo } from "../../lib/toast.svelte";
 
   type Filter = "all" | "playing" | "idle" | "attention";
-  type Col = "name" | "group" | "state" | "game" | "cpu" | "ram" | "last";
+  type Col = "name" | "group" | "state" | "game" | "cpu" | "ram" | "robux" | "rap" | "last";
 
-  const COLS = "40px minmax(0,1fr) 120px 128px 124px 52px 78px 112px";
+  const COLS = "40px minmax(0,1fr) 96px 128px 96px 52px 78px 64px 84px 112px";
   const HEADS = [
     ["name", "accounts.col.account"],
     ["group", "accounts.col.group"],
@@ -61,8 +64,11 @@
     ["game", "accounts.col.game"],
     ["cpu", "accounts.col.cpu"],
     ["ram", "accounts.col.ram"],
+    ["robux", "accounts.col.robux"],
+    ["rap", "accounts.col.rap"],
     ["last", "accounts.col.lastUsed"],
   ] as const;
+  const NUM_COLS: Col[] = ["cpu", "ram", "robux", "rap"];
   // shortcut: every account is idle until S6 reports live client state; "attention" = cookie marked invalid.
   const FILTERS: Record<Filter, (a: Account) => boolean> = {
     all: () => true,
@@ -73,6 +79,9 @@
   const SORT_KEY: Partial<Record<Col, (a: Account) => string | number | null>> = {
     name: (a) => a.username,
     group: (a) => a.groupTitle,
+    state: (a) => (a.valid ? 1 : 0),
+    robux: (a) => a.robux,
+    rap: (a) => bulk.rows.get(a.userId)?.rap ?? null,
     last: (a) => minutesSince(a.lastUse),
   };
 
@@ -312,6 +321,22 @@
   let quickOpen = $state(false);
   let quickId: number | null = $state(null);
   let refreshing = $state(false);
+  let utilsOpen = $state(false);
+  let utilsId: number | null = $state(null);
+  let bulkOpen = $state(false);
+  let bulkIds: number[] = $state([]);
+
+  function openUtils(id: number | null) {
+    if (id == null) return;
+    utilsId = id;
+    utilsOpen = true;
+  }
+
+  function openBulk(ids: number[]) {
+    if (!ids.length) return;
+    bulkIds = ids;
+    bulkOpen = true;
+  }
 
   function openQuick(id: number | null) {
     if (id == null) return;
@@ -387,6 +412,8 @@
       },
       { id: "accounts.browser", group: "selection", icon: "globe", label: () => t("cmd.openBrowser"), disabled: () => focusedId == null, run: () => focusedId != null && browserOpen(focusedId) },
       { id: "accounts.quickLogin", group: "selection", icon: "shield", label: () => t("cmd.quickLogin"), disabled: () => focusedId == null, run: () => openQuick(focusedId) },
+      { id: "accounts.utils", group: "selection", icon: "gear", label: () => t("cmd.utils"), disabled: () => focusedId == null, run: () => openUtils(focusedId) },
+      { id: "accounts.bulk", group: "selection", icon: "gauge", label: () => t("cmd.bulk"), disabled: () => selected.size === 0 || bulk.running, run: () => openBulk(selectedIds) },
       { id: "accounts.relogin", group: "selection", icon: "globe", label: () => t("cmd.relogin"), keys: ["1"], disabled: needsLogin, run: () => focusedId != null && loginOpen(focusedId) },
       { id: "accounts.skip", group: "selection", icon: "right", label: () => t("cmd.skipAttention"), keys: ["2"], disabled: needsLogin, run: skipAttention },
       {
@@ -471,6 +498,7 @@
           <div class="selbar">
             <span class="cnt"><b>{selected.size}</b> {t("accounts.selectedSuffix")}</span>
             <Button icon="refresh" disabled={refreshing} onclick={() => doRefresh(selectedIds)}>{t("accounts.refresh")}</Button>
+            <Button icon="gauge" onclick={() => openBulk(selectedIds)}>{t("accounts.bulk")}</Button>
             <Button icon="move" onclick={() => openDialog("move", selectedIds)}>{t("accounts.moveGroup")}</Button>
             <Button icon="x" onclick={() => openDialog("delete", selectedIds)}>{t("accounts.delete")}</Button>
             <IconButton icon="x" label={t("accounts.clearSelection")} onclick={() => selected.clear()} />
@@ -486,7 +514,7 @@
                 <Checkbox checked={allChecked} indeterminate={someChecked} label={t("accounts.selectAll")} onCheckedChange={selectAll} />
               </span>
               {#each HEADS as [col, key] (col)}
-                <HeadCell num={col === "cpu" || col === "ram"} sort={sort.col === col ? sort.dir : null} onsort={SORT_KEY[col] ? () => setSort(col) : undefined}>{t(key)}</HeadCell>
+                <HeadCell num={NUM_COLS.includes(col)} sort={sort.col === col ? sort.dir : null} onsort={SORT_KEY[col] ? () => setSort(col) : undefined}>{t(key)}</HeadCell>
               {/each}
             {/snippet}
 
@@ -509,6 +537,7 @@
               {#if !collapsed.has(s.name)}
                 {#each s.rows as a (a.userId)}
                   {@const last = minutesSince(a.lastUse)}
+                  {@const b = bulk.rows.get(a.userId)}
                   <Row
                     selected={selected.has(a.userId)}
                     focused={a.userId === focusedId}
@@ -558,6 +587,10 @@
                     <span class="t3" role="gridcell">—</span>
                     <span class="num t3" role="gridcell">—</span>
                     <span class="num t3" role="gridcell">—</span>
+                    <span class="num" class:t3={a.robux == null} role="gridcell">{a.robux == null ? "—" : a.robux.toLocaleString()}</span>
+                    <span class="num" class:t3={b?.rap == null} role="gridcell" title={b?.error ?? (b?.rap != null ? t("accounts.rapTitle", { n: b.limiteds ?? 0 }) : undefined)}>
+                      {#if b?.rap != null}{b.rap.toLocaleString()} <span class="t3">· {b.limiteds}</span>{:else}—{/if}
+                    </span>
                     <span class="t3 last" role="gridcell">
                       {last == null ? t("time.never") : minutesAgo(last)}
                       {#if last != null && last > AGING_DAYS * 1440}
@@ -593,6 +626,12 @@
             </ContextMenu.Item>
             <ContextMenu.Item class="mi" disabled={!one} onSelect={() => openQuick(menuIds[0])}>
               <Icon name="shield" />{t("accounts.menu.quickLogin")}
+            </ContextMenu.Item>
+            <ContextMenu.Item class="mi" disabled={!one} onSelect={() => openUtils(menuIds[0])}>
+              <Icon name="gear" />{t("accounts.menu.utils")}
+            </ContextMenu.Item>
+            <ContextMenu.Item class="mi" disabled={!menuIds.length || bulk.running} onSelect={() => openBulk(menuIds)}>
+              <Icon name="gauge" />{t("accounts.menu.bulk")}
             </ContextMenu.Item>
             <ContextMenu.Item class="mi" disabled={!one} onSelect={() => loginOpen(menuIds[0])}>
               <Icon name="globe" />{t("accounts.menu.relogin")}
@@ -640,6 +679,8 @@
   <Prompt bind:open={dialogOpen} bind:value={dialogValue} {...dialogProps} onconfirm={confirmDialog} />
 {/if}
 <QuickLoginDialog bind:open={quickOpen} account={byId(quickId)} />
+<UtilsDialog bind:open={utilsOpen} account={byId(utilsId)} />
+<BulkDialog bind:open={bulkOpen} ids={bulkIds} />
 
 <style>
   .page {

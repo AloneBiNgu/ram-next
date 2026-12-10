@@ -3,6 +3,7 @@
   import Button from "../../lib/ui/Button.svelte";
   import Input from "../../lib/ui/Input.svelte";
   import SettingRow from "../../lib/ui/SettingRow.svelte";
+  import SettingsHeading from "../../lib/ui/SettingsHeading.svelte";
   import { accounts, setMode, type AppError } from "./store.svelte";
 
   type Action = "set" | "change" | "remove";
@@ -49,7 +50,7 @@
   }
 </script>
 
-<h2>{t("security.title")}</h2>
+<SettingsHeading>{t("security.title")}</SettingsHeading>
 <SettingRow label={t("security.protection")} hint={mode === "password" ? t("security.modePassword") : t("security.modeDpapi")}>
   <div class="btns">
     {#if mode === "password"}
@@ -84,11 +85,6 @@
 {/if}
 
 <style>
-  h2 {
-    font: 590 13px/20px var(--disp);
-    color: var(--t1);
-    margin: 28px 0 4px;
-  }
   .btns {
     display: flex;
     gap: 6px;

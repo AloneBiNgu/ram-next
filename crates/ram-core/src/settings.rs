@@ -111,6 +111,27 @@ impl Default for Servers {
     }
 }
 
+/// Accounts page: cookie refresh and bulk checks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Accounts {
+    /// Every 5 minutes, give accounts unused for over 20 days a new cookie (upstream `[General] AutoCookieRefresh`,
+    /// default on). An account opts out with the field `NoCookieRefresh` = `true`.
+    pub auto_cookie_refresh: bool,
+    /// Pause between two accounts of a bulk check. 1 s keeps a 100-account run (3 calls each) under Roblox's limits
+    /// in about two minutes; 429s are waited out anyway.
+    pub bulk_spacing_ms: u32,
+}
+
+impl Default for Accounts {
+    fn default() -> Self {
+        Self {
+            auto_cookie_refresh: true,
+            bulk_spacing_ms: 1000,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Watcher {}
@@ -133,6 +154,7 @@ pub struct Settings {
     pub general: General,
     pub launch: Launch,
     pub servers: Servers,
+    pub accounts: Accounts,
     pub watcher: Watcher,
     pub webapi: WebApi,
     pub nexus: Nexus,
@@ -148,6 +170,7 @@ impl Default for Settings {
             general: General::default(),
             launch: Launch::default(),
             servers: Servers::default(),
+            accounts: Accounts::default(),
             watcher: Watcher::default(),
             webapi: WebApi::default(),
             nexus: Nexus::default(),
@@ -245,6 +268,11 @@ mod tests {
             s.servers.region_format, "<city>, <countryCode>",
             "upstream ServerRegionFormat"
         );
+        assert!(
+            s.accounts.auto_cookie_refresh,
+            "upstream AutoCookieRefresh defaults to true"
+        );
+        assert_eq!(s.accounts.bulk_spacing_ms, 1000);
         let _ = fs::remove_dir_all(dir);
     }
 

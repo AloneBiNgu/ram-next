@@ -27,6 +27,12 @@ export type ServerSettings = {
   small_server_max: number;
 };
 
+/** Mirrors `ram_core::settings::Accounts`. */
+export type AccountSettings = {
+  auto_cookie_refresh: boolean;
+  bulk_spacing_ms: number;
+};
+
 /** Mirrors `ram_core::settings::Settings`. */
 export type Settings = {
   language: "vi" | "en";
@@ -36,6 +42,7 @@ export type Settings = {
   general: { save_passwords: boolean; dev_mode: boolean };
   launch: LaunchSettings;
   servers: ServerSettings;
+  accounts: AccountSettings;
   watcher: Record<string, never>;
   webapi: Record<string, never>;
   nexus: Record<string, never>;
@@ -62,6 +69,7 @@ const DEFAULTS: Settings = {
     locale: "en_us",
   },
   servers: { region_format: "<city>, <countryCode>", ip_api_url: "http://ip-api.com/json/<ip>", finder_pages: 5, small_server_max: 5 },
+  accounts: { auto_cookie_refresh: true, bulk_spacing_ms: 1000 },
   watcher: {},
   webapi: {},
   nexus: {},
@@ -105,4 +113,10 @@ export async function saveSettings(patch: Partial<Settings>, errorKey: Key = "se
 
 export async function toTray() {
   if (isTauri()) await invoke("to_tray");
+}
+
+/** A typed number rounded and clamped to `min..max`; anything unreadable keeps `fallback`. */
+export function clampInt(raw: string, min: number, max: number, fallback: number): number {
+  const n = Math.round(Number(raw));
+  return raw.trim() !== "" && Number.isFinite(n) ? Math.min(Math.max(n, min), max) : fallback;
 }

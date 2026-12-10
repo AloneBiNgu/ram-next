@@ -105,6 +105,8 @@ pub(crate) fn upsert_user(s: &mut Store, u: &User, cookie: Secret) -> bool {
         return false;
     }
     let mut a = Account::new(u.id, u.name.clone(), cookie);
+    // Upstream's Account constructor sets LastUse, so a fresh account is not due for a cookie refresh.
+    a.last_use = Some(chrono::Utc::now());
     set_identity(&mut a, u);
     s.upsert(a);
     true

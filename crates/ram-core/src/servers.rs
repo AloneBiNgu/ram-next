@@ -27,7 +27,7 @@ const RATE_WAITS: u32 = 8;
 const RATE_WAIT_CAP_S: u64 = 65;
 
 /// Sleeps `d`, returning early with `cancelled` when `cancel` is set.
-async fn nap(d: Duration, cancel: &AtomicBool) -> AppResult<()> {
+pub(crate) async fn nap(d: Duration, cancel: &AtomicBool) -> AppResult<()> {
     let tick = Duration::from_millis(200);
     let mut left = d;
     while !left.is_zero() {
