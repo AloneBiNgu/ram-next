@@ -1,0 +1,145 @@
+/* RAM Next design tokens (canon v2, .impeccable/research/linear-distill.md §13).
+   Every UI file uses only these. Shapes: pills 999px · items/fields/avatars 6px · primary Join 8px · surfaces 12px · kbd 5px. */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  /* warm level ramp, ~+5 RGB per step */
+  --frame: #151413;
+  --card: #1b1a19;
+  --band: #211f1e;
+  --hover: #242321;
+  --field: #171615;
+  --raised: #232120;
+  --raised-hover: #292725;
+  --pop: rgba(42, 40, 38, 0.94);
+  --scrim: rgba(12, 11, 10, 0.55);
+  --card-border: rgba(255, 255, 255, 0.07);
+  --line: rgba(255, 255, 255, 0.08);
+  --line-row: rgba(255, 255, 255, 0.045);
+  /* neutral overlays on the current surface (white in dark, black in light) */
+  --o-2: rgba(255, 255, 255, 0.025);
+  --o-3: rgba(255, 255, 255, 0.03);
+  --o-4: rgba(255, 255, 255, 0.04);
+  --o-5: rgba(255, 255, 255, 0.05);
+  --o-6: rgba(255, 255, 255, 0.06);
+  --o-7: rgba(255, 255, 255, 0.07);
+  --o-8: rgba(255, 255, 255, 0.08);
+  --o-10: rgba(255, 255, 255, 0.1);
+  --o-14: rgba(255, 255, 255, 0.14);
+  --o-20: rgba(255, 255, 255, 0.2);
+  --shadow-drop: rgba(0, 0, 0, 0.3);
+  --ring: 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 0.5px 1px 1px var(--shadow-drop);
+  --ring-hi: 0 0 0 0.5px rgba(255, 255, 255, 0.23), 0 0.5px 1px 1px var(--shadow-drop);
+  --pop-shadow: 0 0 0 1px var(--o-8), 0 16px 48px rgba(0, 0, 0, 0.55), 0 2px 6px var(--shadow-drop);
+  /* four text tiers; contrast on --card 14.6 / 10.5 / 5.4 / 3.1 (tier 4: glyphs + disabled only) */
+  --t1: #edebe9;
+  --t2: #cdc8c3;
+  --t3: #948e88;
+  --t4: #6b6661;
+  /* inverted primary ("Thêm tài khoản") */
+  --inv: #edebe9;
+  --inv-hover: #ffffff;
+  --inv-ink: #1b1a19;
+  /* one accent: clay */
+  --clay: #d97757;
+  --clay-hover: #e08766;
+  --clay-ink: #1b1a19;
+  --clay-text: #d97757;
+  --clay-tint: rgba(217, 119, 87, 0.1);
+  --clay-tint-hi: rgba(217, 119, 87, 0.15);
+  --clay-line: rgba(217, 119, 87, 0.45);
+  --clay-glow: rgba(217, 119, 87, 0.12);
+  --selection: rgba(217, 119, 87, 0.35);
+  --switch-off: #3a3734;
+  --knob-off: #bdb7b1;
+  --knob-on: #ffffff;
+  --join-highlight: rgba(255, 255, 255, 0.22);
+  --join-edge: rgba(0, 0, 0, 0.35);
+  --check-ink: #ffffff;
+  --avatar-ink: #1b1a19;
+  /* semantic state colours (glyph only) */
+  --ok: #86b98a;
+  --warn: #e2a84a;
+  --crit: #ee6d62;
+  --crit-line: rgba(238, 109, 98, 0.5);
+  --crit-tint: rgba(238, 109, 98, 0.14);
+  --info: #8fb1d9;
+
+  --ui: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Inter", system-ui, sans-serif;
+  --disp: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", "Inter", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+
+  /* motion (distill §11): hover instant in, 150ms out */
+  --eoq: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --eoquint: cubic-bezier(0.23, 1, 0.32, 1);
+  --t-out: 0.15s;
+  --t-quick: 0.1s;
+  --t-regular: 0.25s;
+  --t-menu-in: 80ms;
+  --t-menu-out: 60ms;
+
+  /* metrics */
+  --h-control: 28px;
+  --h-row: 36px;
+  --h-band: 32px;
+  --r-item: 6px;
+  --r-card: 12px;
+}
+
+/* Light mirrors the same roles: warm paper frame, white card, ink tiers, deeper clay for text contrast. */
+[data-theme="light"] {
+  color-scheme: light;
+  --frame: #f2f0ed;
+  --card: #fcfbfa;
+  --band: #f3f1ee;
+  --hover: #efece9;
+  --field: #ffffff;
+  --raised: #ffffff;
+  --raised-hover: #f7f5f3;
+  --pop: rgba(255, 255, 255, 0.94);
+  --scrim: rgba(40, 36, 32, 0.28);
+  --card-border: rgba(0, 0, 0, 0.08);
+  --line: rgba(0, 0, 0, 0.08);
+  --line-row: rgba(0, 0, 0, 0.05);
+  --o-2: rgba(0, 0, 0, 0.025);
+  --o-3: rgba(0, 0, 0, 0.03);
+  --o-4: rgba(0, 0, 0, 0.04);
+  --o-5: rgba(0, 0, 0, 0.05);
+  --o-6: rgba(0, 0, 0, 0.055);
+  --o-7: rgba(0, 0, 0, 0.07);
+  --o-8: rgba(0, 0, 0, 0.08);
+  --o-10: rgba(0, 0, 0, 0.1);
+  --o-14: rgba(0, 0, 0, 0.14);
+  --o-20: rgba(0, 0, 0, 0.2);
+  --shadow-drop: rgba(0, 0, 0, 0.08);
+  --ring: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 0.5px 1px 0.5px var(--shadow-drop);
+  --ring-hi: 0 0 0 0.5px rgba(0, 0, 0, 0.26), 0 0.5px 1px 0.5px var(--shadow-drop);
+  --pop-shadow: 0 0 0 1px var(--o-8), 0 16px 48px rgba(40, 30, 20, 0.18), 0 2px 6px var(--shadow-drop);
+  --t1: #1d1b19;
+  --t2: #45403b;
+  --t3: #6e6862;
+  --t4: #a8a29c;
+  --inv: #1d1b19;
+  --inv-hover: #000000;
+  --inv-ink: #fcfbfa;
+  --clay: #c8623f;
+  --clay-hover: #b9562f;
+  --clay-ink: #ffffff;
+  --clay-text: #b2532f;
+  --clay-tint: rgba(200, 98, 63, 0.09);
+  --clay-tint-hi: rgba(200, 98, 63, 0.14);
+  --clay-line: rgba(200, 98, 63, 0.5);
+  --clay-glow: rgba(200, 98, 63, 0.14);
+  --selection: rgba(200, 98, 63, 0.25);
+  --switch-off: #d6d1cc;
+  --knob-off: #ffffff;
+  --knob-on: #ffffff;
+  --join-highlight: rgba(255, 255, 255, 0.25);
+  --join-edge: rgba(0, 0, 0, 0.18);
+  --ok: #3f8f4a;
+  --warn: #b57414;
+  --crit: #d2453a;
+  --crit-line: rgba(210, 69, 58, 0.5);
+  --crit-tint: rgba(210, 69, 58, 0.1);
+  --info: #3f74b5;
+}

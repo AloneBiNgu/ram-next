@@ -1,0 +1,59 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod cmd;
+mod shell;
+mod state;
+
+use ram_core::{paths, settings::Settings};
+use tauri::{Manager, RunEvent, WindowEvent};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+const SHOW_HOTKEY: &str = "ctrl+shift+r";
+
+fn main() {
+    let settings_path = paths::settings_path();
+    let settings = Settings::load(&settings_path).unwrap_or_else(|e| {
+        eprintln!("settings: {e}; using defaults");
+        Settings::default()
+    });
+
+    let app = tauri::Builder::default()
+        // Must be the first plugin so a second launch is caught before anything else starts.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| shell::show_main(app)))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _, event| {
+                    if event.state == ShortcutState::Pressed {
+                        shell::show_main(app);
+                    }
+                })
+                .build(),
+        )
+        .manage(state::AppState::new(settings, settings_path))
+        .invoke_handler(cmd::handler())
+        .setup(|app| {
+            shell::build_tray(app.handle())?;
+            if let Err(e) = app.global_shortcut().register(SHOW_HOTKEY) {
+                eprintln!("hotkey {SHOW_HOTKEY}: {e}");
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { .. } = event {
+                let app = window.app_handle();
+                if !app.state::<state::AppState>().settings().close_to_tray {
+                    app.exit(0);
+                }
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("failed to build RAM Next");
+
+    app.run(|_, event| {
+        // Closing the last window destroys its webview; the process lives on in the tray.
+        // Explicit quits (tray "Thoát", close with close_to_tray off) carry an exit code.
+        if let RunEvent::ExitRequested { code: None, api, .. } = event {
+            api.prevent_exit();
+        }
+    });
+}

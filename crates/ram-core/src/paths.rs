@@ -1,0 +1,17 @@
+use std::path::PathBuf;
+
+/// Env var that overrides the data directory (tests, portable setups).
+pub const DATA_ENV: &str = "RAM_NEXT_DATA";
+
+/// Portable data directory: `$RAM_NEXT_DATA`, else `<exe_dir>/data`.
+pub fn data_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os(DATA_ENV).filter(|v| !v.is_empty()) {
+        return PathBuf::from(dir);
+    }
+    let exe = std::env::current_exe().expect("current_exe is always available on Windows");
+    exe.parent().map_or_else(|| PathBuf::from("data"), |p| p.join("data"))
+}
+
+pub fn settings_path() -> PathBuf {
+    data_dir().join("settings.toml")
+}

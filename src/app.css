@@ -1,0 +1,84 @@
+/* Base element styles: browser surfaces themed from the tokens. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+}
+html,
+body,
+#app {
+  height: 100%;
+}
+body {
+  background: var(--frame);
+  color: var(--t1);
+  font: 400 13px/1.4 var(--ui);
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+::selection {
+  background: var(--selection);
+  color: var(--t1);
+}
+:focus:not(:focus-visible) {
+  outline: none;
+}
+:focus-visible {
+  outline: 2px solid var(--clay);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+::-webkit-scrollbar {
+  width: 14px;
+  height: 14px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--o-10);
+  border-radius: 8px;
+  border: 4px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--o-20);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+input {
+  caret-color: var(--clay);
+}
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border: 0;
+  background: none;
+  letter-spacing: inherit;
+  padding: 0;
+}
+button:disabled {
+  cursor: default;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+.t3 {
+  color: var(--t3);
+}
+
+/* Streamer mode: anything tagged private is masked app-wide. */
+.streamer .priv {
+  filter: blur(5px);
+  user-select: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0s !important;
+    transition-duration: 0s !important;
+  }
+}
