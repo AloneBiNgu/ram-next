@@ -8,6 +8,8 @@ pub mod finder;
 pub mod fsutil;
 pub mod import;
 pub mod launch;
+pub mod net;
+pub mod nexus;
 pub mod outfits;
 pub mod paths;
 pub mod presence;

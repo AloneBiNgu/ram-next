@@ -192,11 +192,11 @@
       {#if section === "password"}
         <form onsubmit={submit(doPassword)}>
           <p class="hint">{t("utils.password.hint")}</p>
-          <label for="u-cur">{t("utils.password.current")}</label>
+          <label class="field-label" for="u-cur">{t("utils.password.current")}</label>
           <Input id="u-cur" type="password" bind:value={current} placeholder={account?.hasPassword ? t("utils.password.useSaved") : ""} />
-          <label for="u-new">{t("utils.password.new")}</label>
+          <label class="field-label" for="u-new">{t("utils.password.new")}</label>
           <Input id="u-new" type="password" bind:value={next} />
-          <label for="u-again">{t("utils.password.again")}</label>
+          <label class="field-label" for="u-again">{t("utils.password.again")}</label>
           <Input id="u-again" type="password" bind:value={again} aria-invalid={!!again && again !== next} />
           {#if again && again !== next}<p class="err">{t("utils.password.mismatch")}</p>{/if}
           <div class="acts"><Button type="submit" variant="primary" disabled={busy || !next || next !== again || (!current && !account?.hasPassword)}>{t("utils.password.submit")}</Button></div>
@@ -207,9 +207,9 @@
             {t("utils.email.current")}: <span class="priv">{info?.email?.emailAddress ?? "—"}</span>
             {#if info?.email}· {info.email.verified ? t("utils.email.verified") : t("utils.email.unverified")}{/if}
           </p>
-          <label for="u-epw">{t("utils.password.current")}</label>
+          <label class="field-label" for="u-epw">{t("utils.password.current")}</label>
           <Input id="u-epw" type="password" bind:value={emailPassword} placeholder={account?.hasPassword ? t("utils.password.useSaved") : ""} />
-          <label for="u-email">{t("utils.email.new")}</label>
+          <label class="field-label" for="u-email">{t("utils.email.new")}</label>
           <Input id="u-email" type="email" bind:value={email} />
           <div class="acts"><Button type="submit" variant="primary" disabled={busy || !/^\S+@\S+\.\S+$/.test(email) || (!emailPassword && !account?.hasPassword)}>{t("utils.email.submit")}</Button></div>
         </form>
@@ -222,7 +222,7 @@
       {:else if section === "pin"}
         <form onsubmit={submit(() => doPin("unlock"))}>
           <p class="hint">{t("utils.pin.state")}: {pinText}</p>
-          <label for="u-pin">{t("utils.pin.label")}</label>
+          <label class="field-label" for="u-pin">{t("utils.pin.label")}</label>
           <Input id="u-pin" type="password" inputmode="numeric" maxlength={4} bind:value={pinValue} />
           <div class="acts">
             <Button type="button" disabled={busy || !pinOk} onclick={() => doPin("set")}>{t("utils.pin.set")}</Button>
@@ -234,13 +234,13 @@
       {:else if section === "displayName"}
         <form onsubmit={submit(doDisplayName)}>
           <p class="hint">{t("utils.displayName.hint")}</p>
-          <label for="u-dn">{t("utils.displayName.label")}</label>
+          <label class="field-label" for="u-dn">{t("utils.displayName.label")}</label>
           <Input id="u-dn" bind:value={displayName} maxlength={20} />
           <div class="acts"><Button type="submit" variant="primary" disabled={busy || displayName.trim().length < 3}>{t("utils.displayName.submit")}</Button></div>
         </form>
       {:else if section === "blocked"}
         <form onsubmit={submit(() => doBlock(blockUser.trim(), true))}>
-          <label for="u-block">{t("utils.blocked.user")}</label>
+          <label class="field-label" for="u-block">{t("utils.blocked.user")}</label>
           <div class="line">
             <Input id="u-block" bind:value={blockUser} />
             <Button type="submit" variant="raised" disabled={busy || !blockUser.trim()}>{t("utils.blocked.block")}</Button>
@@ -269,7 +269,7 @@
       {:else if section === "group"}
         <form onsubmit={submit(doGroup)}>
           <p class="hint">{t("utils.group.hint")}</p>
-          <label for="u-group">{t("utils.group.label")}</label>
+          <label class="field-label" for="u-group">{t("utils.group.label")}</label>
           <Input id="u-group" bind:value={group} placeholder="https://www.roblox.com/communities/…" />
           <div class="acts">
             <Button type="button" disabled={!account} onclick={() => account && browserOpen(account.userId)}>{t("utils.group.browser")}</Button>
@@ -325,11 +325,6 @@
     flex-direction: column;
     gap: 8px;
     min-width: 0;
-  }
-  label {
-    font-size: 12px;
-    color: var(--t3);
-    margin-top: 4px;
   }
   .hint {
     color: var(--t2);

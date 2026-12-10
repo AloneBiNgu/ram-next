@@ -66,13 +66,13 @@
   <form onsubmit={submit}>
     <p class="hint">{t(`security.hint.${action}`)}</p>
     {#if action !== "set"}
-      <label for="sec-current">{t("security.current")}</label>
+      <label class="field-label" for="sec-current">{t("security.current")}</label>
       <Input id="sec-current" type="password" bind:value={current} />
     {/if}
     {#if needsNew}
-      <label for="sec-new">{t("security.new", { n: min })}</label>
+      <label class="field-label" for="sec-new">{t("security.new", { n: min })}</label>
       <Input id="sec-new" type="password" bind:value={next} />
-      <label for="sec-confirm">{t("security.confirm")}</label>
+      <label class="field-label" for="sec-confirm">{t("security.confirm")}</label>
       <Input id="sec-confirm" type="password" bind:value={confirm} aria-invalid={!!confirm && confirm !== next} />
       {#if confirm && confirm !== next}<p class="err">{t("security.mismatch")}</p>{/if}
     {/if}
@@ -95,11 +95,6 @@
     gap: 8px;
     max-width: 360px;
     padding: 14px 0;
-  }
-  label {
-    font-size: 12px;
-    color: var(--t3);
-    margin-top: 4px;
   }
   .hint {
     color: var(--t2);

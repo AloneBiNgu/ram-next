@@ -32,6 +32,7 @@ use crate::{
     AppResult,
     account::{ALIAS_MAX, Account, DESCRIPTION_MAX, Secret},
     launch::vip::{self, JoinInput},
+    net::loopback_host,
     settings::WebServer,
     utils::NamedUser,
 };
@@ -65,34 +66,74 @@ impl Flag {
     }
 }
 
-/// Every method upstream answers, with the flag it needs here. A method with a flag also needs the password.
-pub const METHODS: &[(&str, Option<Flag>)] = &[
-    ("GetAccounts", Some(Flag::GetAccounts)),
-    ("GetAccountsJson", Some(Flag::GetAccounts)),
-    ("ImportCookie", Some(Flag::AccountEditing)),
-    ("GetCookie", Some(Flag::GetCookie)),
-    ("LaunchAccount", Some(Flag::LaunchAccount)),
-    ("FollowUser", Some(Flag::LaunchAccount)),
-    ("GetCSRFToken", None),
-    ("GetAlias", None),
-    ("GetDescription", None),
-    ("BlockUser", Some(Flag::AccountEditing)),
-    ("UnblockUser", Some(Flag::AccountEditing)),
-    ("GetBlockedList", None),
-    ("UnblockEveryone", Some(Flag::AccountEditing)),
-    ("SetServer", Some(Flag::LaunchAccount)),
-    ("SetRecommendedServer", Some(Flag::LaunchAccount)),
-    ("GetField", None),
-    ("SetField", Some(Flag::AccountEditing)),
-    ("RemoveField", Some(Flag::AccountEditing)),
-    ("SetAvatar", Some(Flag::AccountEditing)),
-    ("SetAlias", Some(Flag::AccountEditing)),
-    ("SetDescription", Some(Flag::AccountEditing)),
-    ("AppendDescription", Some(Flag::AccountEditing)),
-];
+/// Every method upstream answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Method {
+    GetAccounts,
+    GetAccountsJson,
+    ImportCookie,
+    GetCookie,
+    LaunchAccount,
+    FollowUser,
+    GetCsrfToken,
+    GetAlias,
+    GetDescription,
+    BlockUser,
+    UnblockUser,
+    GetBlockedList,
+    UnblockEveryone,
+    SetServer,
+    SetRecommendedServer,
+    GetField,
+    SetField,
+    RemoveField,
+    SetAvatar,
+    SetAlias,
+    SetDescription,
+    AppendDescription,
+}
 
-/// Methods that take no `?Account=`.
-const ACCOUNT_FREE: &[&str] = &["GetAccounts", "GetAccountsJson", "ImportCookie"];
+impl Method {
+    /// Methods that take no `?Account=`.
+    fn account_free(self) -> bool {
+        matches!(self, Self::GetAccounts | Self::GetAccountsJson | Self::ImportCookie)
+    }
+}
+
+/// Each method's URL name (upstream's, case-sensitive) and the flag it needs here. A method with a flag also needs
+/// the password.
+pub const METHODS: &[(&str, Method, Option<Flag>)] = &[
+    ("GetAccounts", Method::GetAccounts, Some(Flag::GetAccounts)),
+    ("GetAccountsJson", Method::GetAccountsJson, Some(Flag::GetAccounts)),
+    ("ImportCookie", Method::ImportCookie, Some(Flag::AccountEditing)),
+    ("GetCookie", Method::GetCookie, Some(Flag::GetCookie)),
+    ("LaunchAccount", Method::LaunchAccount, Some(Flag::LaunchAccount)),
+    ("FollowUser", Method::FollowUser, Some(Flag::LaunchAccount)),
+    ("GetCSRFToken", Method::GetCsrfToken, None),
+    ("GetAlias", Method::GetAlias, None),
+    ("GetDescription", Method::GetDescription, None),
+    ("BlockUser", Method::BlockUser, Some(Flag::AccountEditing)),
+    ("UnblockUser", Method::UnblockUser, Some(Flag::AccountEditing)),
+    ("GetBlockedList", Method::GetBlockedList, None),
+    ("UnblockEveryone", Method::UnblockEveryone, Some(Flag::AccountEditing)),
+    ("SetServer", Method::SetServer, Some(Flag::LaunchAccount)),
+    (
+        "SetRecommendedServer",
+        Method::SetRecommendedServer,
+        Some(Flag::LaunchAccount),
+    ),
+    ("GetField", Method::GetField, None),
+    ("SetField", Method::SetField, Some(Flag::AccountEditing)),
+    ("RemoveField", Method::RemoveField, Some(Flag::AccountEditing)),
+    ("SetAvatar", Method::SetAvatar, Some(Flag::AccountEditing)),
+    ("SetAlias", Method::SetAlias, Some(Flag::AccountEditing)),
+    ("SetDescription", Method::SetDescription, Some(Flag::AccountEditing)),
+    (
+        "AppendDescription",
+        Method::AppendDescription,
+        Some(Flag::AccountEditing),
+    ),
+];
 
 /// What the handler needs from the settings: the flags and the saved password.
 pub struct Config {
@@ -143,26 +184,10 @@ pub struct Request {
     pub local: bool,
 }
 
-/// A `Host` header naming this machine: `localhost`, `127.0.0.1` or `[::1]`, with or without a port. A missing one
-/// passes: browsers always send it, so a DNS-rebinding page cannot leave it out.
-fn loopback_host(host: &str) -> bool {
-    let h = host.trim().to_ascii_lowercase();
-    let (name, port) = match h.strip_prefix('[') {
-        Some(v6) => v6.split_once(']').unwrap_or((v6, "?")),
-        None => h.split_once(':').map_or((h.as_str(), ""), |(n, p)| (n, p)),
-    };
-    let port_ok = port.is_empty() || port.trim_start_matches(':').bytes().all(|b| b.is_ascii_digit());
-    h.is_empty() || (port_ok && matches!(name, "localhost" | "127.0.0.1" | "::1"))
-}
-
 impl Request {
     /// A query parameter, percent- and `+`-decoded; names match case-insensitively (.NET `QueryString`).
     pub fn param(&self, name: &str) -> Option<String> {
-        let dec = |s: &str| vip::decode(&s.replace('+', " "));
-        self.query.split('&').find_map(|kv| {
-            let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
-            dec(k).eq_ignore_ascii_case(name).then(|| dec(v))
-        })
+        crate::net::query_param(&self.query, name)
     }
 
     /// A parameter that is present and not empty (upstream's `string.IsNullOrEmpty` checks).
@@ -201,13 +226,10 @@ struct Out {
 }
 
 impl Out {
-    /// Status `code` (0 = 200 on success, else 400); v2 wraps `msg`, raw mode sends `raw` or else `msg`.
-    fn reply(&self, msg: &str, success: bool, code: u16, raw: Option<&str>) -> Response {
-        let status = match code {
-            0 if success => 200,
-            0 => 400,
-            c => c,
-        };
+    /// Status `code`, or by default 200 on success and 400 otherwise; v2 wraps `msg`, raw mode sends `raw` or else
+    /// `msg`.
+    fn reply(&self, msg: &str, success: bool, code: Option<u16>, raw: Option<&str>) -> Response {
+        let status = code.unwrap_or(if success { 200 } else { 400 });
         let body = if self.v2 {
             format!(
                 "{{\"Success\":{success},\"Message\":{}}}",
@@ -225,25 +247,49 @@ impl Out {
     }
 
     fn ok(&self, msg: &str) -> Response {
-        self.reply(msg, true, 0, None)
+        self.reply(msg, true, None, None)
     }
 
     fn fail(&self, msg: &str) -> Response {
-        self.reply(msg, false, 0, None)
+        self.reply(msg, false, None, None)
     }
 
     fn bad_password(&self) -> Response {
         self.reply(
             "Invalid Password, make sure your password contains 6 or more characters",
             false,
-            401,
+            Some(401),
             Some("Invalid Password"),
         )
     }
 
     fn not_found(&self) -> Response {
-        self.reply("404 not found", false, 404, None)
+        self.reply("404 not found", false, Some(404), None)
     }
+
+    fn invalid_account(&self) -> Response {
+        self.reply(
+            "Invalid Account, the account's cookie may have expired and resulted in the account being logged out",
+            false,
+            None,
+            Some("Invalid Account"),
+        )
+    }
+
+    /// An app call's result as a reply: its text on success, its error message on failure.
+    fn done(&self, r: AppResult<String>) -> Response {
+        match r {
+            Ok(m) => self.ok(&m),
+            Err(e) => self.fail(&e.message),
+        }
+    }
+}
+
+/// One request being answered: what was asked, the app, and how replies are shaped.
+struct Cx<'a> {
+    req: &'a Request,
+    host: &'a dyn WebApiHost,
+    out: Out,
 }
 
 /// Equal strings, compared in time that depends only on the length.
@@ -284,20 +330,26 @@ pub fn handle(req: &Request, host: &dyn WebApiHost) -> Response {
         Some(p) if p.starts_with('/') => (true, p),
         _ => (false, req.path.as_str()),
     };
-    let mut out = Out {
-        v2,
-        method: None,
-        account_id: None,
+    let mut cx = Cx {
+        req,
+        host,
+        out: Out {
+            v2,
+            method: None,
+            account_id: None,
+        },
     };
     let cfg = host.config();
     let ws = &cfg.settings;
     if !req.local && !ws.allow_external_connections {
-        return out.reply("External connections are not allowed", false, 401, Some(""));
+        return cx
+            .out
+            .reply("External connections are not allowed", false, Some(401), Some(""));
     }
     // Local peers must name a loopback host even with external connections on (DNS rebinding);
     // other machines are covered by the password requirement instead.
     if req.local && !loopback_host(&req.host) {
-        return out.reply("Host not allowed", false, 403, None);
+        return cx.out.reply("Host not allowed", false, Some(403), None);
     }
     if path == "/favicon.ico" {
         return Response {
@@ -308,7 +360,9 @@ pub fn handle(req: &Request, host: &dyn WebApiHost) -> Response {
         };
     }
     if path == "/Running" {
-        return out.reply("Roblox Account Manager is running", true, 0, Some("true"));
+        return cx
+            .out
+            .reply("Roblox Account Manager is running", true, None, Some("true"));
     }
     let configured = cfg
         .password
@@ -320,66 +374,58 @@ pub fn handle(req: &Request, host: &dyn WebApiHost) -> Response {
         _ => false,
     };
     if (ws.every_request_requires_password || !req.local) && !password_ok {
-        return out.bad_password();
+        return cx.out.bad_password();
     }
-    let Some(&(name, flag)) = METHODS.iter().find(|(m, _)| path.strip_prefix('/') == Some(*m)) else {
-        return out.not_found();
+    let Some(&(name, method, flag)) = METHODS.iter().find(|(m, ..)| path.strip_prefix('/') == Some(*m)) else {
+        return cx.out.not_found();
     };
-    out.method = Some(name);
+    cx.out.method = Some(name);
     if let Some(flag) = flag {
         if !password_ok {
-            return out.bad_password();
+            return cx.out.bad_password();
         }
         if !flag.on(ws) {
-            return out.reply(
+            return cx.out.reply(
                 &format!("Method `{name}` not allowed"),
                 false,
-                401,
+                Some(401),
                 Some("Method not allowed"),
             );
         }
     }
-    if ACCOUNT_FREE.contains(&name) {
-        return account_free(name, req, host, &out, ws);
+    if method.account_free() {
+        return account_free(&cx, method, ws);
     }
     let Some(key) = req.given("Account") else {
-        return out.fail("Empty Account");
+        return cx.out.fail("Empty Account");
     };
     let accounts = match host.accounts() {
         Ok(a) => a,
-        Err(e) => return out.fail(&e.message),
+        Err(e) => return cx.out.fail(&e.message),
     };
     let Some(account) = accounts
         .into_iter()
         .find(|a| a.username == key || a.user_id.to_string() == key)
     else {
-        return invalid_account(&out);
+        return cx.out.invalid_account();
     };
-    out.account_id = Some(account.user_id);
+    cx.out.account_id = Some(account.user_id);
     let Ok(token) = host.csrf_token(account.user_id) else {
-        return invalid_account(&out);
+        return cx.out.invalid_account();
     };
-    account_method(name, req, host, &out, &account, &key, token)
+    account_method(&cx, method, &account, &key, token)
 }
 
-fn invalid_account(out: &Out) -> Response {
-    out.reply(
-        "Invalid Account, the account's cookie may have expired and resulted in the account being logged out",
-        false,
-        0,
-        Some("Invalid Account"),
-    )
-}
-
-fn account_free(name: &str, req: &Request, host: &dyn WebApiHost, out: &Out, ws: &WebServer) -> Response {
-    if name == "ImportCookie" {
+fn account_free(cx: &Cx, method: Method, ws: &WebServer) -> Response {
+    let (req, host, out) = (cx.req, cx.host, &cx.out);
+    if method == Method::ImportCookie {
         let ok = req.given("Cookie").is_some_and(|c| host.import_cookie(&c).is_ok());
         let msg = if ok {
             "Cookie successfully imported"
         } else {
             "[ImportCookie] An error was encountered importing the cookie"
         };
-        return out.reply(msg, ok, 0, Some(if ok { "true" } else { "false" }));
+        return out.reply(msg, ok, None, Some(if ok { "true" } else { "false" }));
     }
     let accounts = match host.accounts() {
         Ok(a) => a,
@@ -387,7 +433,7 @@ fn account_free(name: &str, req: &Request, host: &dyn WebApiHost, out: &Out, ws:
     };
     let group = req.given("Group");
     let listed = accounts.iter().filter(|a| group.as_ref().is_none_or(|g| &a.group == g));
-    if name == "GetAccounts" {
+    if method == Method::GetAccounts {
         let names: Vec<&str> = listed.map(|a| a.username.as_str()).collect();
         return out.ok(&names.join(","));
     }
@@ -409,26 +455,15 @@ fn account_free(name: &str, req: &Request, host: &dyn WebApiHost, out: &Out, ws:
     out.ok(&serde_json::to_string(&list).unwrap_or_default())
 }
 
-fn account_method(
-    name: &str,
-    req: &Request,
-    host: &dyn WebApiHost,
-    out: &Out,
-    a: &Account,
-    key: &str,
-    token: String,
-) -> Response {
+fn account_method(cx: &Cx, method: Method, a: &Account, key: &str, token: String) -> Response {
+    let (req, host, out) = (cx.req, cx.host, &cx.out);
     let id = a.user_id;
-    let done = |r: AppResult<String>| match r {
-        Ok(m) => out.ok(&m),
-        Err(e) => out.fail(&e.message),
-    };
-    let edit = |f: &mut dyn FnMut(&mut Account), msg: String| done(host.edit(id, f).map(|()| msg));
+    let edit = |f: &mut dyn FnMut(&mut Account), msg: String| out.done(host.edit(id, f).map(|()| msg));
     let body = req.body.as_str();
-    match name {
-        "GetCookie" => out.ok(a.cookie.expose()),
-        "LaunchAccount" => launch(req, host, out, id, key),
-        "FollowUser" => {
+    match method {
+        Method::GetCookie => out.ok(a.cookie.expose()),
+        Method::LaunchAccount => launch(cx, id, key),
+        Method::FollowUser => {
             let Some(user) = req.given("Username") else {
                 return out.fail("Invalid Username Parameter");
             };
@@ -440,48 +475,48 @@ fn account_method(
                 follow: user_id.to_string(),
                 ..JoinInput::default()
             };
-            done(
+            out.done(
                 host.launch(id, target)
                     .map(|()| format!("Joining {user}'s game on {key}")),
             )
         }
-        "GetCSRFToken" => out.ok(&token),
-        "GetAlias" => out.ok(&a.alias),
-        "GetDescription" => out.ok(&a.description),
-        "BlockUser" | "UnblockUser" => {
+        Method::GetCsrfToken => out.ok(&token),
+        Method::GetAlias => out.ok(&a.alias),
+        Method::GetDescription => out.ok(&a.description),
+        Method::BlockUser | Method::UnblockUser => {
             let Some(user) = req.given("UserId") else {
                 return out.not_found();
             };
             let Ok(user) = user.trim().parse() else {
                 return out.fail("Invalid UserId");
             };
-            let block = name == "BlockUser";
+            let block = method == Method::BlockUser;
             let verb = if block { "Blocked" } else { "Unblocked" };
-            done(host.set_blocked(id, user, block).map(|()| format!("{verb} {user}")))
+            out.done(host.set_blocked(id, user, block).map(|()| format!("{verb} {user}")))
         }
-        "GetBlockedList" => done(host.blocked(id).map(|users| {
+        Method::GetBlockedList => out.done(host.blocked(id).map(|users| {
             let list: Vec<Value> = users
                 .iter()
                 .map(|u| serde_json::json!({ "userId": u.id, "name": u.name }))
                 .collect();
             serde_json::json!({ "blockedUsers": list }).to_string()
         })),
-        "UnblockEveryone" => done(host.unblock_everyone(id).map(|()| "Unblocking Everyone".into())),
-        "SetServer" => {
+        Method::UnblockEveryone => out.done(host.unblock_everyone(id).map(|()| "Unblocking Everyone".into())),
+        Method::SetServer => {
             let (Some(place), Some(job)) = (req.given("PlaceId"), req.given("JobId")) else {
                 return out.not_found();
             };
             let Ok(place) = place.trim().parse() else {
                 return out.fail("Invalid PlaceId");
             };
-            done(host.set_server(id, place, &job))
+            out.done(host.set_server(id, place, &job))
         }
-        "SetRecommendedServer" => recommended_server(req, host, out, a),
-        "GetField" => match req.given("Field") {
+        Method::SetRecommendedServer => recommended_server(cx, a),
+        Method::GetField => match req.given("Field") {
             Some(f) => out.ok(a.fields.get(&f).map_or("", String::as_str)),
             None => out.not_found(),
         },
-        "SetField" => {
+        Method::SetField => {
             let (Some(f), Some(v)) = (req.given("Field"), req.given("Value")) else {
                 return out.not_found();
             };
@@ -491,40 +526,47 @@ fn account_method(
                 msg,
             )
         }
-        "RemoveField" => {
+        Method::RemoveField => {
             let Some(f) = req.given("Field") else {
                 return out.not_found();
             };
             let msg = format!("Removed Field {f} from {}", a.username);
             edit(&mut |acc: &mut Account| _ = acc.fields.remove(&f), msg)
         }
-        "SetAvatar" => {
+        Method::SetAvatar => {
             let Ok(Value::Object(avatar)) = serde_json::from_str(body) else {
                 return out.not_found();
             };
-            done(
+            out.done(
                 host.set_avatar(id, &avatar)
                     .map(|_| format!("Attempting to set avatar of {} to {body}", a.username)),
             )
         }
-        "SetAlias" | "SetDescription" | "AppendDescription" => {
+        Method::SetAlias | Method::SetDescription | Method::AppendDescription => {
             if body.is_empty() {
                 return out.not_found();
             }
-            let (max, value) = match name {
-                "SetAlias" => (ALIAS_MAX, body.trim().to_owned()),
-                "SetDescription" => (DESCRIPTION_MAX, body.to_owned()),
-                _ => (DESCRIPTION_MAX, format!("{}{body}", a.description)),
+            let alias = method == Method::SetAlias;
+            let (max, value, msg) = match method {
+                Method::SetAlias => (
+                    ALIAS_MAX,
+                    body.trim().to_owned(),
+                    format!("Set Alias of {} to {body}", a.username),
+                ),
+                Method::SetDescription => (
+                    DESCRIPTION_MAX,
+                    body.to_owned(),
+                    format!("Set Description of {} to {body}", a.username),
+                ),
+                _ => (
+                    DESCRIPTION_MAX,
+                    format!("{}{body}", a.description),
+                    format!("Appended Description of {} with {body}", a.username),
+                ),
             };
             if value.chars().count() > max {
                 return out.fail(&format!("Longer than {max} characters"));
             }
-            let msg = match name {
-                "SetAlias" => format!("Set Alias of {} to {body}", a.username),
-                "SetDescription" => format!("Set Description of {} to {body}", a.username),
-                _ => format!("Appended Description of {} with {body}", a.username),
-            };
-            let alias = name == "SetAlias";
             edit(
                 &mut |acc: &mut Account| {
                     if alias {
@@ -536,15 +578,17 @@ fn account_method(
                 msg,
             )
         }
-        _ => out.not_found(),
+        // Answered before the account lookup.
+        Method::GetAccounts | Method::GetAccountsJson | Method::ImportCookie => out.not_found(),
     }
 }
 
 /// `LaunchAccount?PlaceId=&JobId=&FollowUser=true&JoinVIP=true`: with `FollowUser`, PlaceId is the user to follow;
 /// with `JoinVIP`, JobId is a private server link code (or a `privateServerLinkCode=` link).
-fn launch(req: &Request, host: &dyn WebApiHost, out: &Out, id: u64, key: &str) -> Response {
+fn launch(cx: &Cx, id: u64, key: &str) -> Response {
+    let (req, out) = (cx.req, &cx.out);
     let Some(place) = req.param("PlaceId").and_then(|p| p.trim().parse::<u64>().ok()) else {
-        return out.reply("Invalid PlaceId provided", false, 0, Some("Invalid PlaceId"));
+        return out.reply("Invalid PlaceId provided", false, None, Some("Invalid PlaceId"));
     };
     let job = req.param("JobId").unwrap_or_default();
     let target = if req.param("FollowUser").as_deref() == Some("true") {
@@ -574,16 +618,19 @@ fn launch(req: &Request, host: &dyn WebApiHost, out: &Out, id: u64, key: &str) -
             ..JoinInput::default()
         }
     };
-    match host.launch(id, target) {
-        Ok(()) => out.ok(&format!("Launched {key} to {place}")),
-        Err(e) => out.fail(&e.message),
-    }
+    out.done(
+        cx.host
+            .launch(id, target)
+            .map(|()| format!("Launched {key} to {place}")),
+    )
 }
 
 /// `SetRecommendedServer[?PlaceId=]`: puts the account in the first public server with room (fullest first) that
 /// no earlier call used, trying at most 10. Without PlaceId: the account's saved PlaceId.
-fn recommended_server(req: &Request, host: &dyn WebApiHost, out: &Out, a: &Account) -> Response {
-    let place = req
+fn recommended_server(cx: &Cx, a: &Account) -> Response {
+    let (host, out) = (cx.host, &cx.out);
+    let place = cx
+        .req
         .given("PlaceId")
         .or_else(|| a.fields.get("SavedPlaceId").cloned())
         .and_then(|p| p.trim().parse::<u64>().ok());

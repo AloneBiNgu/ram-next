@@ -22,6 +22,8 @@ sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 thiserror.workspace = true
 tokio = { version = "1", default-features = false, features = ["time"] }
 toml.workspace = true
+# Nexus websocket server (sync, one thread per client like the Web API listener; no tokio server stack needed).
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Security_Cryptography",

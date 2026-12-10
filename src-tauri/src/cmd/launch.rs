@@ -203,9 +203,15 @@ async fn player_uri(client: &Client, cfg: &Launch, job: &Job, target: &Target) -
     Ok(uri::build_launch_uri(ticket.expose(), &pl, &job.btid, now, &cfg.locale))
 }
 
-/// Launches one account; returns the place it aimed at (for recent games, like upstream, even if the launch failed).
-/// `fps` = the FPS flag to write first, when the batch has per-account caps.
-async fn join_one(app: AppHandle, client: Arc<Client>, cfg: Launch, job: Job, fps: Option<Option<u32>>) -> Option<u64> {
+/// Launches one account; returns the place it aimed at (for recent games, like upstream, even if the launch failed)
+/// and the failure, if any. `fps` = the FPS flag to write first, when the batch has per-account caps.
+async fn join_one(
+    app: AppHandle,
+    client: Arc<Client>,
+    cfg: Launch,
+    job: Job,
+    fps: Option<Option<u32>>,
+) -> (Option<u64>, Option<AppError>) {
     emit(&app, job.id, Step::Ticket, None);
     let mut place = None;
     let result = async {
@@ -237,8 +243,11 @@ async fn join_one(app: AppHandle, client: Arc<Client>, cfg: Launch, job: Job, fp
         AppResult::Ok(())
     }
     .await;
-    match result {
-        Ok(()) => emit(&app, job.id, Step::Done, None),
+    let failed = match result {
+        Ok(()) => {
+            emit(&app, job.id, Step::Done, None);
+            None
+        }
         Err(e) => {
             // Same as a refresh: a 401 puts the account in the "needs attention" queue.
             if e.code == "cookie_invalid" {
@@ -249,10 +258,11 @@ async fn join_one(app: AppHandle, client: Arc<Client>, cfg: Launch, job: Job, fp
                     Ok(())
                 });
             }
-            emit(&app, job.id, Step::Error, Some(e));
+            emit(&app, job.id, Step::Error, Some(e.clone()));
+            Some(e)
         }
-    }
-    place
+    };
+    (place, failed)
 }
 
 /// Sleeps `d`, returning early (true) when the batch is cancelled.
@@ -281,11 +291,12 @@ async fn record_recent(client: &Client, place: u64, max: u32) {
     .await;
 }
 
-async fn run_queue(app: AppHandle, cfg: Launch, jobs: Vec<Job>, base_fps: Option<u32>) {
+/// Runs the batch; returns the last account failure (for callers that wait: auto-relaunch, the scheduler).
+async fn run_queue(app: AppHandle, cfg: Launch, jobs: Vec<Job>, base_fps: Option<u32>) -> Option<AppError> {
     let state = app.state::<LaunchState>();
     let client = app.state::<RobloxState>().0.clone();
     let mut set = JoinSet::new();
-    let mut place = None;
+    let (mut place, mut failed) = (None, None);
     let mut cancelled = false;
     let delay = Duration::from_secs(u64::from(cfg.join_delay_s));
     let n = jobs.len();
@@ -303,14 +314,17 @@ async fn run_queue(app: AppHandle, cfg: Launch, jobs: Vec<Job>, base_fps: Option
         if cfg.async_join {
             set.spawn(fut);
         } else {
-            place = place.or(fut.await);
+            let (p, e) = fut.await;
+            place = place.or(p);
+            failed = e.or(failed);
         }
         if i + 1 < n {
             cancelled = wait_or_cancel(&state, delay).await;
         }
     }
-    for p in set.join_all().await {
+    for (p, e) in set.join_all().await {
         place = place.or(p);
+        failed = e.or(failed);
     }
     if let Some(p) = place {
         record_recent(&client, p, cfg.max_recent).await;
@@ -318,6 +332,7 @@ async fn run_queue(app: AppHandle, cfg: Launch, jobs: Vec<Job>, base_fps: Option
     }
     flush_async(&app).await;
     state.running.store(false, Ordering::SeqCst);
+    failed
 }
 
 /// Starts joining `ids` in the background, `join_delay_s` apart; progress arrives as `launch://progress`.
@@ -329,6 +344,19 @@ pub async fn launch_join(app: AppHandle, ids: Vec<u64>, target: JoinInput) -> Ap
 
 /// [`launch_join`] for other callers (the Web API).
 pub async fn join(app: &AppHandle, ids: Vec<u64>, target: JoinInput) -> AppResult<()> {
+    let (cfg, jobs, base_fps) = prepare(app, &ids, &target).await?;
+    tauri::async_runtime::spawn(run_queue(app.clone(), cfg, jobs, base_fps));
+    Ok(())
+}
+
+/// [`join`] that waits until the batch is done and returns its last failure (auto-relaunch, the scheduler).
+pub async fn join_wait(app: &AppHandle, ids: Vec<u64>, target: JoinInput) -> AppResult<()> {
+    let (cfg, jobs, base_fps) = prepare(app, &ids, &target).await?;
+    run_queue(app.clone(), cfg, jobs, base_fps).await.map_or(Ok(()), Err)
+}
+
+/// Takes the one-batch slot (`launch_busy` when taken) and gets the batch ready.
+async fn prepare(app: &AppHandle, ids: &[u64], target: &JoinInput) -> AppResult<(Launch, Vec<Job>, Option<u32>)> {
     let launch = app.state::<LaunchState>();
     if launch.running.swap(true, Ordering::SeqCst) {
         return Err(AppError::new("launch_busy", "a join is already running"));
@@ -344,7 +372,7 @@ pub async fn join(app: &AppHandle, ids: Vec<u64>, target: JoinInput) -> AppResul
         for w in warnings {
             let _ = app.emit(WARNING, &w);
         }
-        let jobs = jobs(app, &ids, &target)?;
+        let jobs = jobs(app, ids, target)?;
         AppResult::Ok((cfg, jobs, base_fps))
     }
     .await;
@@ -359,8 +387,7 @@ pub async fn join(app: &AppHandle, ids: Vec<u64>, target: JoinInput) -> AppResul
     for j in &jobs {
         emit(app, j.id, Step::Queued, None);
     }
-    tauri::async_runtime::spawn(run_queue(app.clone(), cfg, jobs, base_fps));
-    Ok(())
+    Ok((cfg, jobs, base_fps))
 }
 
 #[tauri::command]

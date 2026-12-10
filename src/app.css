@@ -71,6 +71,12 @@ button:disabled {
 .ok {
   color: var(--ok);
 }
+/* The small label above a field in a form or panel. */
+.field-label {
+  font-size: 12px;
+  color: var(--t3);
+  margin-top: 4px;
+}
 
 /* Streamer mode: anything tagged private is masked app-wide. */
 .streamer .priv {

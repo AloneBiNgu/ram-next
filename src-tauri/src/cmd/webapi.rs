@@ -6,12 +6,12 @@
 use std::{
     collections::VecDeque,
     sync::{
-        Arc, Mutex, MutexGuard,
+        Arc, Mutex,
         atomic::{AtomicU64, Ordering},
     },
 };
 
-use chrono::{TimeDelta, Utc};
+use chrono::Utc;
 use ram_core::{
     AppError, AppResult,
     account::{Account, Secret},
@@ -30,7 +30,7 @@ use tauri::{AppHandle, Emitter, Manager, State, async_runtime::block_on};
 
 use super::{
     accounts::{AccountsState, blocking},
-    launch,
+    launch, lock,
     roblox::{self, RobloxState, cookie_of},
     utils,
 };
@@ -39,10 +39,6 @@ use crate::state::AppState;
 const STATUS: &str = "webapi://status";
 const REQUEST: &str = "webapi://request";
 const LOG_MAX: usize = 200;
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// One answered request, for the Settings page.
 #[derive(Serialize, Clone)]
@@ -191,6 +187,16 @@ impl Host {
     fn client(&self) -> Arc<ram_core::roblox::Client> {
         self.0.state::<RobloxState>().0.clone()
     }
+
+    /// Runs `f` with the account's cookie, blocking this listener thread until it finishes.
+    fn with_cookie<T, E: Into<AppError>, F: Future<Output = Result<T, E>>>(
+        &self,
+        id: u64,
+        f: impl FnOnce(Arc<ram_core::roblox::Client>, Secret) -> F,
+    ) -> AppResult<T> {
+        let cookie = cookie_of(&self.accounts_state(), id)?;
+        block_on(f(self.client(), cookie)).map_err(Into::into)
+    }
 }
 
 impl WebApiHost for Host {
@@ -202,23 +208,17 @@ impl WebApiHost for Host {
     }
 
     fn accounts(&self) -> AppResult<Vec<Account>> {
-        self.accounts_state().with_open(|s| Ok(s.list().to_vec()))
+        self.accounts_state().list()
     }
 
     fn csrf_token(&self, id: u64) -> AppResult<String> {
+        let token = self.with_cookie(id, |c, k| async move { c.csrf_token(k.expose()).await })?;
         let accounts = self.accounts_state();
-        let cookie = cookie_of(&accounts, id)?;
-        let token = block_on(self.client().csrf_token(cookie.expose()))?;
-        // A live session counts as a use (upstream set LastUse here); at most once a minute, so polling scripts do
-        // not repaint the accounts table on every call.
-        let stale = accounts.with_open(|s| {
-            Ok(s.get(id)
-                .is_some_and(|a| a.last_use.is_none_or(|t| Utc::now() - t > TimeDelta::minutes(1))))
-        })?;
-        if stale {
+        let now = Utc::now();
+        if accounts.with_open(|s| Ok(s.get(id).is_some_and(|a| a.use_due(now))))? {
             accounts.edit(&self.0, |s| {
                 if let Some(a) = s.get_mut(id) {
-                    a.last_use = Some(Utc::now());
+                    a.last_use = Some(now);
                 }
                 Ok(())
             })?;
@@ -264,8 +264,7 @@ impl WebApiHost for Host {
     }
 
     fn set_server(&self, id: u64, place: u64, job: &str) -> AppResult<String> {
-        let cookie = cookie_of(&self.accounts_state(), id)?;
-        block_on(self.client().set_server(cookie.expose(), place, job))
+        self.with_cookie(id, |c, k| async move { c.set_server(k.expose(), place, job).await })
     }
 
     fn servers(&self, place: u64) -> AppResult<Vec<String>> {
@@ -274,8 +273,7 @@ impl WebApiHost for Host {
     }
 
     fn set_avatar(&self, id: u64, avatar: &Map<String, Value>) -> AppResult<Vec<u64>> {
-        let cookie = cookie_of(&self.accounts_state(), id)?;
-        block_on(self.client().set_avatar(cookie.expose(), avatar))
+        self.with_cookie(id, |c, k| async move { c.set_avatar(k.expose(), avatar).await })
     }
 
     fn attempted_joins(&self) -> &Mutex<VecDeque<String>> {

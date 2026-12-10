@@ -78,6 +78,11 @@ impl AccountsState {
         self.with_open_mut(|s| f(s))
     }
 
+    /// A copy of every account (errors when the store is locked or failed).
+    pub(crate) fn list(&self) -> AppResult<Vec<Account>> {
+        self.with_open(|s| Ok(s.list().to_vec()))
+    }
+
     /// Applies `f` to the open store, tells every window and schedules a debounced save.
     pub(crate) fn edit<T>(&self, app: &AppHandle, f: impl FnOnce(&mut Store) -> AppResult<T>) -> AppResult<T> {
         let (out, rows) = self.with_open_mut(|s| Ok((f(s)?, rows(s))))?;

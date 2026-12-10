@@ -4,17 +4,13 @@
 
 use std::{
     io::{self, ErrorKind, Read, Write},
-    net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
-    },
-    thread::JoinHandle,
+    net::{SocketAddr, TcpStream},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
 use super::{Request, Response};
-use crate::{AppError, AppResult};
+use crate::{AppResult, net};
 
 pub type Handler = dyn Fn(Request) -> Response + Send + Sync;
 
@@ -28,110 +24,39 @@ const MAX_CONNECTIONS: usize = 32;
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
 /// The whole request (head and body) must arrive within this, so slow senders cannot hold the connection slots.
 const REQUEST_DEADLINE: Duration = Duration::from_secs(15);
+/// Longest the accept thread spends writing a 503 to a connection over the cap.
+const FULL_WRITE_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// A running listener; [`Server::stop`] (or drop) closes the port before returning.
-pub struct Server {
-    addr: SocketAddr,
-    stop: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
-}
+pub struct Server(net::Listener);
 
 impl Server {
     /// Binds and starts accepting. Port 0 → `webapi_port_invalid`; port taken → `webapi_port_in_use`; reserved by
     /// Windows → `webapi_port_blocked`.
     pub fn start(port: u16, external: bool, handler: Arc<Handler>) -> AppResult<Self> {
-        if port == 0 {
-            return Err(AppError::new("webapi_port_invalid", "the port must be 1-65535"));
-        }
+        net::check_port(port, "webapi")?;
         Self::listen(port, external, handler, REQUEST_DEADLINE)
     }
 
     /// [`Self::start`] without the port check (tests bind port 0) and with the request deadline given.
     fn listen(port: u16, external: bool, handler: Arc<Handler>, deadline: Duration) -> AppResult<Self> {
-        let ip = if external {
-            Ipv4Addr::UNSPECIFIED
-        } else {
-            Ipv4Addr::LOCALHOST
+        // Runs on the accept thread: a peer that never reads must not hold it (or a stop) for long.
+        let full = |mut s: TcpStream| {
+            let _ = s.set_write_timeout(Some(FULL_WRITE_TIMEOUT));
+            let _ = write_response(&mut s, 503, "Too many requests at once");
         };
-        let listener = TcpListener::bind((ip, port)).map_err(|e| match e.kind() {
-            ErrorKind::AddrInUse => AppError::new("webapi_port_in_use", format!("port {port} is already in use")),
-            ErrorKind::PermissionDenied => AppError::new(
-                "webapi_port_blocked",
-                format!("Windows does not allow listening on port {port}"),
-            ),
-            _ => AppError::new("webapi_bind", e.to_string()),
-        })?;
-        let addr = listener.local_addr()?;
-        let stop = Arc::new(AtomicBool::new(false));
-        let flag = stop.clone();
-        let thread = std::thread::Builder::new()
-            .name("webapi".into())
-            .spawn(move || accept_loop(&listener, &flag, &handler, deadline))?;
-        Ok(Self {
-            addr,
-            stop,
-            thread: Some(thread),
-        })
+        let serve_one = move |s: TcpStream| {
+            let _ = serve(s, &*handler, deadline);
+        };
+        net::Listener::start(port, external, "webapi", MAX_CONNECTIONS, full, serve_one).map(Self)
     }
 
     pub fn addr(&self) -> SocketAddr {
-        self.addr
+        self.0.addr()
     }
 
     /// Stops accepting and closes the port (requests already being answered finish on their own threads).
-    pub fn stop(mut self) {
-        self.shutdown();
-    }
-
-    fn shutdown(&mut self) {
-        let Some(t) = self.thread.take() else { return };
-        self.stop.store(true, Ordering::SeqCst);
-        // Wakes the blocking accept; it sees the flag and drops the listener.
-        let _ = TcpStream::connect_timeout(
-            &SocketAddr::from((Ipv4Addr::LOCALHOST, self.addr.port())),
-            Duration::from_secs(1),
-        );
-        let _ = t.join();
-    }
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        self.shutdown();
-    }
-}
-
-/// Decrements the in-flight count when a connection thread ends, however it ends.
-struct Slot(Arc<AtomicUsize>);
-
-impl Drop for Slot {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
-fn accept_loop(listener: &TcpListener, stop: &AtomicBool, handler: &Arc<Handler>, deadline: Duration) {
-    let busy = Arc::new(AtomicUsize::new(0));
-    for conn in listener.incoming() {
-        if stop.load(Ordering::SeqCst) {
-            return;
-        }
-        let Ok(mut stream) = conn else { continue };
-        if busy.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
-            busy.fetch_sub(1, Ordering::SeqCst);
-            let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
-            let _ = write_response(&mut stream, 503, "Too many requests at once");
-            continue;
-        }
-        let (slot, handler) = (Slot(busy.clone()), handler.clone());
-        let spawned = std::thread::Builder::new().name("webapi-conn".into()).spawn(move || {
-            let _slot = slot;
-            let _ = serve(stream, &*handler, deadline);
-        });
-        if let Err(e) = spawned {
-            eprintln!("webapi: connection dropped ({e})");
-        }
-    }
+    pub fn stop(self) {}
 }
 
 /// What the head of a request says.
@@ -233,7 +158,8 @@ fn read_request(s: &mut TcpStream, local: bool, until: Instant) -> io::Result<Op
     while body.len() < head.content_length {
         let n = read_by(s, &mut chunk, until)?;
         if n == 0 {
-            break;
+            // The client hung up mid-body: a truncated body must never reach the handler.
+            return write_response(s, 400, "Bad Request").map(|()| None);
         }
         body.extend_from_slice(&chunk[..n]);
     }
@@ -283,6 +209,7 @@ fn write_response(s: &mut TcpStream, status: u16, body: &str) -> io::Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::{Ipv4Addr, Shutdown, TcpListener};
 
     fn echo() -> Arc<Handler> {
         Arc::new(|r: Request| Response {
@@ -328,6 +255,22 @@ mod tests {
         assert!(send(addr, big.as_bytes()).starts_with("HTTP/1.1 413"));
         server.stop();
         assert!(TcpStream::connect(addr).is_err(), "port closed after stop");
+    }
+
+    #[test]
+    fn body_cut_short_is_refused_not_handled() {
+        let server = start(echo());
+        let mut s = TcpStream::connect(server.addr()).unwrap();
+        s.write_all(b"POST /v2/SetAlias?Account=a HTTP/1.1\r\nContent-Length: 10\r\n\r\nhel")
+            .unwrap();
+        s.shutdown(Shutdown::Write).unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        assert!(out.starts_with("HTTP/1.1 400"), "{out}");
+        assert!(
+            !out.contains("SetAlias"),
+            "the handler never saw the truncated body: {out}"
+        );
     }
 
     #[test]

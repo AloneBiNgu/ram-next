@@ -1,12 +1,15 @@
 use std::{collections::BTreeMap, fmt};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
 
 pub const ALIAS_MAX: usize = 50;
 pub const DESCRIPTION_MAX: usize = 5000;
 pub const DEFAULT_GROUP: &str = "Default";
+/// A live-session check (Web API) counts as a use at most this often, so polling scripts do not rewrite the store
+/// and repaint the accounts table on every call.
+const USE_MARK_EVERY: TimeDelta = TimeDelta::minutes(1);
 
 /// A string that never shows in `Debug` output and is wiped from memory on drop.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +95,12 @@ impl Account {
             order: 0,
         }
     }
+
+    /// True when a live-session check at `now` should count as a use (upstream set LastUse on every check; here at
+    /// most once a minute).
+    pub fn use_due(&self, now: DateTime<Utc>) -> bool {
+        self.last_use.is_none_or(|t| now - t > USE_MARK_EVERY)
+    }
 }
 
 /// Upstream group naming: a leading `\d{1,3}\s?` sets the group's rank and is hidden from its title.
@@ -108,7 +117,20 @@ pub fn group_rank(group: &str) -> (u32, &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::group_rank;
+    use super::*;
+
+    #[test]
+    fn session_use_counts_at_most_once_a_minute() {
+        let now = Utc::now();
+        let mut a = Account::new(1, "a", Secret::new("c"));
+        assert!(a.use_due(now), "never used");
+        a.last_use = Some(now - TimeDelta::seconds(60));
+        assert!(!a.use_due(now), "exactly a minute ago is still fresh");
+        a.last_use = Some(now - TimeDelta::seconds(61));
+        assert!(a.use_due(now));
+        a.last_use = Some(now - TimeDelta::seconds(5));
+        assert!(!a.use_due(now));
+    }
 
     #[test]
     fn group_rank_strips_numeric_prefix() {

@@ -114,9 +114,9 @@
 {#if error && !editing}<p class="err" role="alert">{error}</p>{/if}
 {#if editing}
   <form onsubmit={submit}>
-    <label for="webapi-new">{t("webapi.newPassword", { n: min })}</label>
+    <label class="field-label" for="webapi-new">{t("webapi.newPassword", { n: min })}</label>
     <Input id="webapi-new" type="password" autocomplete="new-password" bind:value={next} />
-    <label for="webapi-confirm">{t("webapi.confirm")}</label>
+    <label class="field-label" for="webapi-confirm">{t("webapi.confirm")}</label>
     <Input id="webapi-confirm" type="password" autocomplete="new-password" bind:value={confirm} aria-invalid={!!confirm && confirm !== next} />
     {#if next && [...next].length < min}<p class="t3">{t("webapi.tooShort", { n: min })}</p>{/if}
     {#if confirm && confirm !== next}<p class="err">{t("webapi.mismatch")}</p>{/if}
@@ -189,11 +189,6 @@
     gap: 8px;
     max-width: 360px;
     padding: 14px 0;
-  }
-  label {
-    font-size: 12px;
-    color: var(--t3);
-    margin-top: 4px;
   }
   .acts {
     margin-top: 6px;

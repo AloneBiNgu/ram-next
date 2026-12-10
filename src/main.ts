@@ -10,6 +10,7 @@ import { loadServers } from "./features/servers/servers.svelte";
 import { loadPresence } from "./features/accounts/presence.svelte";
 import { loadSummary } from "./features/dashboard/procs.svelte";
 import { loadWebApi } from "./features/settings/webapi.svelte";
+import { loadAutomation } from "./features/automation/automation.svelte";
 
 try {
   await loadSettings();
@@ -27,5 +28,6 @@ loadServers().catch((e) => console.error("servers state", e));
 loadPresence().catch((e) => console.error("presence", e));
 loadSummary().catch((e) => console.error("procs summary", e));
 loadWebApi().catch((e) => console.error("web api", e));
+loadAutomation().catch((e) => console.error("automation", e));
 
 export default mount(App, { target: document.getElementById("app")! });

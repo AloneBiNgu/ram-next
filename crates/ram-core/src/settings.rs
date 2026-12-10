@@ -234,11 +234,102 @@ impl Default for WebServer {
     }
 }
 
+/// Upstream `[AccountControl]` keys and defaults (`Nexus/AccountControl.cs`). Keys upstream left without a default
+/// get conservative ones: everything automatic stays off.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AccountControl {
+    /// Listen on every interface (`0.0.0.0`) instead of `127.0.0.1` (`AllowExternalConnections`).
+    pub allow_external_connections: bool,
+    /// Seconds without a ping before an account with auto-relaunch is relaunched; set on the account after each
+    /// relaunch (`RelaunchDelay`).
+    pub relaunch_delay: f64,
+    /// Seconds between two auto-relaunch checks; at most one account is relaunched per check (`LauncherDelayNumber`).
+    pub launcher_delay: u32,
+    pub nexus_port: u16,
+    /// Start Nexus when the app starts (`StartOnLaunch`).
+    pub start_on_launch: bool,
+    /// Append each account's script output to `data/nexus-logs/<user>.txt` (`SaveOutput`).
+    pub save_output: bool,
+    /// Minimize the controlled accounts' clients every `auto_minimize_interval` s (`AutoMinimizeEnabled`).
+    pub auto_minimize: bool,
+    pub auto_minimize_interval: u32,
+    /// Close controlled accounts' clients (`AutoCloseEnabled`): per instance after `auto_close_interval` minutes of
+    /// running, or all of them every `auto_close_interval` minutes (`AutoCloseType`); and all of them whenever more
+    /// than `max_instances` have a window.
+    pub auto_close: bool,
+    pub auto_close_interval: u32,
+    pub auto_close_type: AutoCloseType,
+    pub max_instances: u32,
+    /// Skip relaunch checks while the machine is offline (`InternetCheck`).
+    pub internet_check: bool,
+    /// Relaunch when Roblox presence says "not in game" instead of when pings stop (`UsePresence`).
+    pub use_presence: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AutoCloseType {
+    #[default]
+    PerInstance,
+    Global,
+}
+
+impl Default for AccountControl {
+    fn default() -> Self {
+        Self {
+            allow_external_connections: false,
+            relaunch_delay: 60.0,
+            launcher_delay: 9,
+            nexus_port: 5242,
+            start_on_launch: false,
+            save_output: false,
+            auto_minimize: false,
+            auto_minimize_interval: 15,
+            auto_close: false,
+            auto_close_interval: 30,
+            auto_close_type: AutoCloseType::PerInstance,
+            max_instances: 10,
+            internet_check: false,
+            use_presence: false,
+        }
+    }
+}
+
+/// Group scheduler (new in RAM Next): keeps `target` accounts of a group in game, rotating through the group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Scheduler {
+    /// Seconds between any two scheduler launches; at least `[launch] join_delay_s` is used.
+    pub spacing_s: u32,
+    /// Scheduler launches allowed in any 60 s, over all groups.
+    pub per_minute: u32,
+    pub groups: Vec<GroupSchedule>,
+}
+
+impl Default for Scheduler {
+    fn default() -> Self {
+        Self {
+            spacing_s: 15,
+            per_minute: 3,
+            groups: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Nexus {}
+pub struct GroupSchedule {
+    pub group: String,
+    /// Accounts of the group to keep in game at once.
+    pub target: u32,
+    /// Minutes one account plays before it is closed and the next one starts; 0 = no rotation.
+    pub session_min: u32,
+    pub place_id: u64,
+    pub job_id: String,
+}
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub language: Language,
@@ -252,7 +343,8 @@ pub struct Settings {
     pub watcher: Watcher,
     pub processes: Processes,
     pub webserver: WebServer,
-    pub nexus: Nexus,
+    pub account_control: AccountControl,
+    pub scheduler: Scheduler,
 }
 
 impl Default for Settings {
@@ -269,7 +361,8 @@ impl Default for Settings {
             watcher: Watcher::default(),
             processes: Processes::default(),
             webserver: WebServer::default(),
-            nexus: Nexus::default(),
+            account_control: AccountControl::default(),
+            scheduler: Scheduler::default(),
         }
     }
 }
@@ -420,6 +513,10 @@ mod tests {
         assert!(s.accounts.show_presence);
         assert_eq!(s.webserver.port, 7963);
         assert!(!s.webserver.enabled && !s.webserver.allow_external_connections);
+        let ac = &s.account_control;
+        assert_eq!((ac.relaunch_delay, ac.launcher_delay, ac.nexus_port), (60.0, 9, 5242));
+        assert!(!ac.allow_external_connections && !ac.start_on_launch && !ac.auto_close && !ac.auto_minimize);
+        assert!(s.scheduler.groups.is_empty() && s.scheduler.per_minute > 0);
         let _ = fs::remove_dir_all(dir);
     }
 }

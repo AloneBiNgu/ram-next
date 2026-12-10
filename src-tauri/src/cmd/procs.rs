@@ -15,7 +15,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread::Thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use chrono::Utc;
@@ -59,6 +59,8 @@ const RECENT_MAX: usize = 50;
 const PRESENCE_MIN_S: u32 = 15;
 /// How long after a client starts the loop keeps looking for its log.
 const LOG_SEARCH_S: u64 = 120;
+/// A scan this fresh is reused (automation and the loop never read the process table twice a second).
+const SCAN_REUSE: Duration = Duration::from_millis(900);
 
 fn now() -> u64 {
     u64::try_from(Utc::now().timestamp()).unwrap_or_default()
@@ -82,6 +84,21 @@ struct Loop {
     since: Option<u64>,
     last_watch: u64,
     recent: VecDeque<WatcherEntry>,
+    /// The latest scan and when it ran.
+    last: Option<(Instant, Vec<ClientInfo>)>,
+}
+
+impl Loop {
+    /// Scans with the shared scanner and keeps the result as the latest.
+    fn scan(&mut self, exe: &str, by_btid: &HashMap<String, u64>) -> AppResult<Vec<ClientInfo>> {
+        let scanner = match self.scanner.take() {
+            Some(s) => s,
+            None => Scanner::new(exe.to_owned())?,
+        };
+        let clients = self.scanner.insert(scanner).scan(by_btid);
+        self.last = Some((Instant::now(), clients.clone()));
+        Ok(clients)
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -151,6 +168,24 @@ impl ProcsState {
         }
     }
 
+    /// The exe treated as the Roblox player (the test override, else `RobloxPlayerBeta.exe`).
+    pub fn exe(&self) -> &str {
+        &self.exe
+    }
+
+    /// Running clients mapped to their accounts: the latest scan when it is under a second old, else a new one.
+    pub fn clients(&self, app: &AppHandle) -> AppResult<Vec<ClientInfo>> {
+        // Read the accounts before taking the loop lock: the loop lock is never held while the accounts lock is taken.
+        let by_btid = account_view(app).by_btid;
+        let mut g = self.lock();
+        if let Some((at, list)) = &g.last
+            && at.elapsed() < SCAN_REUSE
+        {
+            return Ok(list.clone());
+        }
+        g.scan(&self.exe, &by_btid)
+    }
+
     /// The main window (and with it the Processes page) is gone: stop ticks now, not on the next pass.
     pub fn window_gone(&self) {
         self.visible.store(false, Ordering::SeqCst);
@@ -191,11 +226,7 @@ fn account_view(app: &AppHandle) -> AccountView {
 /// or why the process list cannot be read.
 fn step(app: &AppHandle, st: &ProcsState, w: &Watcher, v: &AccountView) -> AppResult<Vec<ClientInfo>> {
     let mut g = st.lock();
-    let scanner = match g.scanner.take() {
-        Some(s) => s,
-        None => Scanner::new(st.exe.clone())?,
-    };
-    let clients = g.scanner.insert(scanner).scan(&v.by_btid);
+    let clients = g.scan(&st.exe, &v.by_btid)?;
     let now = now();
     g.tracked.retain(|pid, _| clients.iter().any(|c| c.pid == *pid));
     let since = if w.enabled { *g.since.get_or_insert(now) } else { 0 };

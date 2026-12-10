@@ -40,6 +40,7 @@ fn main() {
         .manage(cmd::utils::UtilsState::default())
         .manage(cmd::procs::ProcsState::new())
         .manage(cmd::webapi::WebApiState::load())
+        .manage(cmd::automation::AutomationState::new())
         .invoke_handler(cmd::handler())
         .setup(|app| {
             cmd::login::sweep();
@@ -50,6 +51,7 @@ fn main() {
             cmd::utils::start_refresh_timer(app.handle().clone());
             cmd::procs::start(app.handle().clone());
             cmd::webapi::apply(app.handle());
+            cmd::automation::init(app.handle());
             shell::build_tray(app.handle())?;
             if let Err(e) = app.global_shortcut().register(SHOW_HOTKEY) {
                 eprintln!("hotkey {SHOW_HOTKEY}: {e}");

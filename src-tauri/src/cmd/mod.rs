@@ -1,6 +1,7 @@
 //! Tauri commands, one module per feature (`cmd/<feature>.rs` holds its `pub` commands).
 
 pub mod accounts;
+pub mod automation;
 pub mod launch;
 pub mod login;
 pub mod procs;
@@ -10,6 +11,11 @@ mod settings;
 mod shell;
 pub mod utils;
 pub mod webapi;
+
+/// Locks `m`, taking the data even when another thread panicked holding it (state here stays consistent).
+pub(crate) fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// The one command list. Each slice adds its `mod <feature>;` above and appends its own commands here.
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
@@ -79,5 +85,25 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         webapi::webapi_status,
         webapi::webapi_log,
         webapi::webapi_set_password,
+        automation::nexus_status,
+        automation::nexus_start,
+        automation::nexus_stop,
+        automation::nexus_accounts,
+        automation::nexus_add,
+        automation::nexus_remove,
+        automation::nexus_edit,
+        automation::nexus_send,
+        automation::nexus_logs,
+        automation::nexus_clear_logs,
+        automation::nexus_elements,
+        automation::nexus_click,
+        automation::nexus_set_text,
+        automation::nexus_clear_elements,
+        automation::nexus_import,
+        automation::scheduler_status,
+        automation::scheduler_save,
+        automation::scheduler_remove,
+        automation::scheduler_start,
+        automation::scheduler_stop,
     ]
 }

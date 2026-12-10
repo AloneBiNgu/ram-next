@@ -70,7 +70,7 @@
 
 <Dialog bind:open title={t("rules.title", { n: ids.length })} text={t("rules.text")} width={480}>
   <form onsubmit={save}>
-    <label class="lbl" for="rules-priority">{t("rules.priority")}</label>
+    <label class="field-label" for="rules-priority">{t("rules.priority")}</label>
     <select id="rules-priority" bind:value={priority}>
       <option value="">{t("rules.priorityNone")}</option>
       {#each PRIORITIES as p (p)}<option value={p}>{t(`procs.priority.${p}`)}</option>{/each}
@@ -85,7 +85,7 @@
     <SettingRow plain label={t("rules.autoTrim")} hint={t("rules.autoTrimHint")}>
       <Switch bind:checked={autoTrim} label={t("rules.autoTrim")} />
     </SettingRow>
-    <label class="lbl" for="rules-fps">{t("rules.fps")}</label>
+    <label class="field-label" for="rules-fps">{t("rules.fps")}</label>
     <Input id="rules-fps" inputmode="numeric" placeholder={t("rules.fpsNone")} bind:value={fps} />
     <p class="t3 hint">{t("rules.fpsHint")}</p>
     {#if error}<p class="err" role="alert">{error}</p>{/if}
@@ -101,11 +101,6 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-  }
-  .lbl {
-    font-size: 12px;
-    color: var(--t3);
-    margin-top: 4px;
   }
   .hint {
     font-size: 12px;

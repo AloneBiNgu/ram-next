@@ -22,6 +22,7 @@
   import { refreshPresence } from "./features/accounts/presence.svelte";
   import { procs, setWatcher } from "./features/dashboard/procs.svelte";
   import { webapi } from "./features/settings/webapi.svelte";
+  import { automation, setNexus } from "./features/automation/automation.svelte";
   import { gb } from "./features/dashboard/format";
   import { showError } from "./lib/toast.svelte";
 
@@ -106,6 +107,13 @@
         label: () => t("procs.cmd.presence"),
         disabled: () => !settings.accounts.show_presence,
         run: () => refreshPresence().catch((e) => showError("accounts.actionFailed", e)),
+      },
+      {
+        id: "nexus.toggle",
+        group: "app",
+        icon: "bolt",
+        label: () => t(automation.status.listening ? "nexus.cmd.stop" : "nexus.cmd.start"),
+        run: () => setNexus(!automation.status.listening).catch((e) => showError("nexus.toggleFailed", e)),
       },
     ]),
   );
@@ -197,7 +205,9 @@
   <footer class="status">
     <span>{t("status.clients", { n: procs.summary.clients })}</span><span class="sep">•</span>
     <span>{t("status.ram", { gb: gb(procs.summary.ramBytes, 1) })}</span><span class="sep">•</span>
-    <span>{t("status.nexusOff")}</span><span class="sep">•</span>
+    <span>
+      {#if automation.status.listening}{t("status.nexusOn", { port: settings.account_control.nexus_port, n: automation.status.online })}{:else if automation.status.error}{t("status.nexusError")}{:else}{t("status.nexusOff")}{/if}
+    </span><span class="sep">•</span>
     <span>
       {#if webapi.status.listening}{t("status.webapiOn", { port: settings.webserver.port })}{:else if settings.webserver.enabled}{t("status.webapiError")}{:else}{t("status.webapiOff")}{/if}
     </span>

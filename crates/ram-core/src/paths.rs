@@ -44,6 +44,16 @@ pub fn webapi_password_path() -> PathBuf {
     data_dir().join("webapi.key")
 }
 
+/// Account Control list (upstream `AccountControlData.json` format).
+pub fn account_control_path() -> PathBuf {
+    data_dir().join("account_control.json")
+}
+
+/// `[account_control] save_output`: one text file of script output per account.
+pub fn nexus_logs_dir() -> PathBuf {
+    data_dir().join("nexus-logs")
+}
+
 /// `%LOCALAPPDATA%`, where Roblox and the bootstrappers install and log.
 pub fn local_app_data() -> AppResult<PathBuf> {
     std::env::var_os("LOCALAPPDATA")

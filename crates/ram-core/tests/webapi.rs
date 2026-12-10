@@ -193,7 +193,7 @@ enum Pw {
 
 #[test]
 fn gate_matrix_every_method_password_and_flag_in_both_modes() {
-    for &(method, flag) in METHODS {
+    for &(method, _, flag) in METHODS {
         for pw in [Pw::NotConfigured, Pw::Wrong, Pw::Missing, Pw::Right] {
             for flag_on in [false, true] {
                 for v2 in [false, true] {

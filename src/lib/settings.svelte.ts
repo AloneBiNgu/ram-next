@@ -64,6 +64,29 @@ export type WebServerSettings = {
   allow_external_connections: boolean;
 };
 
+/** Mirrors `ram_core::settings::AccountControl` (upstream `[AccountControl]` keys). */
+export type AccountControlSettings = {
+  allow_external_connections: boolean;
+  relaunch_delay: number;
+  launcher_delay: number;
+  nexus_port: number;
+  start_on_launch: boolean;
+  save_output: boolean;
+  auto_minimize: boolean;
+  auto_minimize_interval: number;
+  auto_close: boolean;
+  auto_close_interval: number;
+  auto_close_type: "perInstance" | "global";
+  max_instances: number;
+  internet_check: boolean;
+  use_presence: boolean;
+};
+
+/** Mirrors `ram_core::settings::GroupSchedule`. */
+export type GroupSchedule = { group: string; target: number; session_min: number; place_id: number; job_id: string };
+/** Mirrors `ram_core::settings::Scheduler`. */
+export type SchedulerSettings = { spacing_s: number; per_minute: number; groups: GroupSchedule[] };
+
 /** Mirrors `ram_core::settings::Settings`. */
 export type Settings = {
   language: "vi" | "en";
@@ -77,7 +100,8 @@ export type Settings = {
   watcher: WatcherSettings;
   processes: { tick_ms: number };
   webserver: WebServerSettings;
-  nexus: Record<string, never>;
+  account_control: AccountControlSettings;
+  scheduler: SchedulerSettings;
 };
 
 const DEFAULTS: Settings = {
@@ -128,7 +152,23 @@ const DEFAULTS: Settings = {
     every_request_requires_password: false,
     allow_external_connections: false,
   },
-  nexus: {},
+  account_control: {
+    allow_external_connections: false,
+    relaunch_delay: 60,
+    launcher_delay: 9,
+    nexus_port: 5242,
+    start_on_launch: false,
+    save_output: false,
+    auto_minimize: false,
+    auto_minimize_interval: 15,
+    auto_close: false,
+    auto_close_interval: 30,
+    auto_close_type: "perInstance",
+    max_instances: 10,
+    internet_check: false,
+    use_presence: false,
+  },
+  scheduler: { spacing_s: 15, per_minute: 3, groups: [] },
 };
 
 // Plain `vite` (no Tauri) keeps settings in localStorage so the UI can be developed in a browser.
