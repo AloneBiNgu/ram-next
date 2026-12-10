@@ -3,7 +3,9 @@
 pub mod account;
 pub mod crypto;
 pub mod error;
+pub mod fsutil;
 pub mod import;
+pub mod launch;
 pub mod paths;
 pub mod roblox;
 pub mod settings;

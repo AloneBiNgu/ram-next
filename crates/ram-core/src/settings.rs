@@ -27,17 +27,63 @@ pub enum Theme {
 pub struct General {
     /// Keep the password typed into a prefilled login (upstream `SavePasswords`, default on).
     pub save_passwords: bool,
+    /// Upstream `[Developer] DevMode`: shows tools that expose secrets (copy rbx-player link).
+    pub dev_mode: bool,
 }
 
 impl Default for General {
     fn default() -> Self {
-        Self { save_passwords: true }
+        Self {
+            save_passwords: true,
+            dev_mode: false,
+        }
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Upstream `[General]` launch keys; defaults are upstream's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Launch {}
+pub struct Launch {
+    /// Seconds between two accounts (`AccountJoinDelay`).
+    pub join_delay_s: u32,
+    /// Start the next account without waiting for the previous launch to finish (`AsyncJoin`).
+    pub async_join: bool,
+    /// Hold `ROBLOX_singletonMutex` so several clients can run (`EnableMultiRbx`).
+    pub multi_instance: bool,
+    /// Close the account's previous client before joining again (`AutoCloseLastProcess`).
+    pub auto_close_last: bool,
+    /// Write `DFIntTaskSchedulerTargetFps` before each launch (`UnlockFPS` / `MaxFPSValue`).
+    pub unlock_fps: bool,
+    pub max_fps: u32,
+    /// Copied over `ClientAppSettings.json` before each launch when set (`CustomClientSettings`).
+    pub custom_client_settings: String,
+    /// Empty JobId → a random public server (`ShuffleJobId`, `ShuffleChoosesLowestServer`, `ShufflePageCount`).
+    pub shuffle_job: bool,
+    pub shuffle_lowest: bool,
+    pub shuffle_pages: u32,
+    /// `MaxRecentGames`.
+    pub max_recent: u32,
+    pub locale: String,
+}
+
+impl Default for Launch {
+    fn default() -> Self {
+        Self {
+            join_delay_s: 8,
+            async_join: false,
+            multi_instance: false,
+            auto_close_last: true,
+            unlock_fps: false,
+            max_fps: 120,
+            custom_client_settings: String::new(),
+            shuffle_job: false,
+            shuffle_lowest: false,
+            shuffle_pages: 5,
+            max_recent: 8,
+            locale: "en_us".into(),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -97,15 +143,9 @@ impl Settings {
         Ok(Self::default())
     }
 
-    /// Writes a sibling temp file, then renames it over `path` so a crash never leaves half a file.
+    /// Atomic write: a crash never leaves half a file.
     pub fn save(&self, path: &Path) -> AppResult<()> {
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension("toml.tmp");
-        fs::write(&tmp, toml::to_string_pretty(self)?)?;
-        fs::rename(&tmp, path)?;
-        Ok(())
+        crate::fsutil::write_atomic(path, toml::to_string_pretty(self)?.as_bytes())
     }
 }
 
@@ -151,11 +191,23 @@ mod tests {
         let dir = temp_dir("partial");
         let path = dir.join("settings.toml");
         fs::create_dir_all(&dir).unwrap();
-        fs::write(&path, "theme = \"light\"\n").unwrap();
+        fs::write(&path, "theme = \"light\"\n[launch]\nmax_fps = 240\n").unwrap();
         let s = Settings::load(&path).unwrap();
         assert_eq!(s.theme, Theme::Light);
         assert!(s.close_to_tray);
         assert!(s.general.save_passwords, "upstream SavePasswords defaults to true");
+        // Upstream [General] defaults for every launch key the file leaves out.
+        assert_eq!(
+            (
+                s.launch.max_fps,
+                s.launch.join_delay_s,
+                s.launch.shuffle_pages,
+                s.launch.max_recent
+            ),
+            (240, 8, 5, 8)
+        );
+        assert!(s.launch.auto_close_last && !s.launch.multi_instance && !s.launch.unlock_fps);
+        assert_eq!(s.launch.locale, "en_us");
         let _ = fs::remove_dir_all(dir);
     }
 

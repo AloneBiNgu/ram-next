@@ -5,6 +5,7 @@ import App from "./App.svelte";
 import { loadSettings } from "./lib/settings.svelte";
 import { showError } from "./lib/toast.svelte";
 import { loadAccounts } from "./features/accounts/store.svelte";
+import { loadLaunch } from "./features/accounts/launch.svelte";
 
 try {
   await loadSettings();
@@ -16,5 +17,7 @@ try {
 } catch (e) {
   showError("accounts.loadFailed", e);
 }
+// Recent/favourite games are a convenience: the app works without them.
+loadLaunch().catch((e) => console.error("launch state", e));
 
 export default mount(App, { target: document.getElementById("app")! });

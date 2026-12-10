@@ -1,6 +1,23 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { showError } from "./toast.svelte";
+import type { Key } from "./i18n/index.svelte";
+
+/** Mirrors `ram_core::settings::Launch` (upstream [General] launch keys). */
+export type LaunchSettings = {
+  join_delay_s: number;
+  async_join: boolean;
+  multi_instance: boolean;
+  auto_close_last: boolean;
+  unlock_fps: boolean;
+  max_fps: number;
+  custom_client_settings: string;
+  shuffle_job: boolean;
+  shuffle_lowest: boolean;
+  shuffle_pages: number;
+  max_recent: number;
+  locale: string;
+};
 
 /** Mirrors `ram_core::settings::Settings`. */
 export type Settings = {
@@ -8,8 +25,8 @@ export type Settings = {
   theme: "dark" | "light" | "system";
   close_to_tray: boolean;
   streamer_mode: boolean;
-  general: { save_passwords: boolean };
-  launch: Record<string, never>;
+  general: { save_passwords: boolean; dev_mode: boolean };
+  launch: LaunchSettings;
   watcher: Record<string, never>;
   webapi: Record<string, never>;
   nexus: Record<string, never>;
@@ -20,8 +37,21 @@ const DEFAULTS: Settings = {
   theme: "dark",
   close_to_tray: true,
   streamer_mode: false,
-  general: { save_passwords: true },
-  launch: {},
+  general: { save_passwords: true, dev_mode: false },
+  launch: {
+    join_delay_s: 8,
+    async_join: false,
+    multi_instance: false,
+    auto_close_last: true,
+    unlock_fps: false,
+    max_fps: 120,
+    custom_client_settings: "",
+    shuffle_job: false,
+    shuffle_lowest: false,
+    shuffle_pages: 5,
+    max_recent: 8,
+    locale: "en_us",
+  },
   watcher: {},
   webapi: {},
   nexus: {},
@@ -47,8 +77,8 @@ export async function loadSettings() {
   await listen<Settings>("settings://changed", (e) => Object.assign(settings, e.payload));
 }
 
-/** Applies `patch` and persists it; a failure is shown as a toast and the on-disk values come back. */
-export async function saveSettings(patch: Partial<Settings>) {
+/** Applies `patch` and persists it; a failure is shown as a toast (`errorKey`) and the on-disk values come back. */
+export async function saveSettings(patch: Partial<Settings>, errorKey: Key = "settings.saveFailed") {
   Object.assign(settings, patch);
   const snapshot = $state.snapshot(settings);
   if (!isTauri()) {
@@ -58,7 +88,7 @@ export async function saveSettings(patch: Partial<Settings>) {
   try {
     Object.assign(settings, await invoke<Settings>("set_settings", { settings: snapshot }));
   } catch (e) {
-    showError("settings.saveFailed", e);
+    showError(errorKey, e);
     Object.assign(settings, await invoke<Settings>("get_settings").catch(() => snapshot));
   }
 }

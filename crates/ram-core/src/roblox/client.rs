@@ -7,7 +7,7 @@ use std::{
 
 use reqwest::{
     Method, Response, StatusCode,
-    header::{COOKIE, HeaderValue, RETRY_AFTER},
+    header::{COOKIE, HeaderValue, REFERER, RETRY_AFTER},
 };
 use serde::de::DeserializeOwned;
 
@@ -26,6 +26,8 @@ pub struct Urls {
     pub economy: String,
     pub thumbnails: String,
     pub apis: String,
+    pub auth: String,
+    pub games: String,
 }
 
 impl Default for Urls {
@@ -35,6 +37,8 @@ impl Default for Urls {
             economy: "https://economy.roblox.com".into(),
             thumbnails: "https://thumbnails.roblox.com".into(),
             apis: "https://apis.roblox.com".into(),
+            auth: "https://auth.roblox.com".into(),
+            games: "https://games.roblox.com".into(),
         }
     }
 }
@@ -47,7 +51,9 @@ impl Urls {
             users: b.clone(),
             economy: b.clone(),
             thumbnails: b.clone(),
-            apis: b,
+            apis: b.clone(),
+            auth: b.clone(),
+            games: b,
         }
     }
 }
@@ -136,6 +142,7 @@ impl Client {
         method: &Method,
         url: &str,
         body: Option<&serde_json::Value>,
+        referer: Option<&str>,
     ) -> Result<Response, RobloxError> {
         let mut req = self.http.request(method.clone(), url);
         if let Some(c) = cookie {
@@ -146,6 +153,9 @@ impl Client {
             if let Some(t) = self.csrf().get(&key(c)) {
                 req = req.header(CSRF, t);
             }
+        }
+        if let Some(r) = referer {
+            req = req.header(REFERER, r);
         }
         if let Some(b) = body {
             req = req.json(b);
@@ -161,13 +171,25 @@ impl Client {
         url: &str,
         body: Option<&serde_json::Value>,
     ) -> Result<Response, RobloxError> {
-        let res = self.once(cookie, &method, url, body).await?;
+        self.send_from(cookie, method, url, body, None).await
+    }
+
+    /// [`Self::send`] with a `Referer` (the auth ticket endpoint refuses requests without one).
+    pub(crate) async fn send_from(
+        &self,
+        cookie: Option<&str>,
+        method: Method,
+        url: &str,
+        body: Option<&serde_json::Value>,
+        referer: Option<&str>,
+    ) -> Result<Response, RobloxError> {
+        let res = self.once(cookie, &method, url, body, referer).await?;
         if res.status() == StatusCode::FORBIDDEN
             && let Some(c) = cookie
             && let Some(token) = res.headers().get(CSRF).and_then(|v| v.to_str().ok())
         {
             self.csrf().insert(key(c), token.to_owned());
-            return check(self.once(cookie, &method, url, body).await?);
+            return check(self.once(cookie, &method, url, body, referer).await?);
         }
         check(res)
     }

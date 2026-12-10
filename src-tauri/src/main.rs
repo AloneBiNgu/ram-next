@@ -35,9 +35,14 @@ fn main() {
         .manage(state::AppState::new(settings, settings_path))
         .manage(cmd::accounts::AccountsState::load(paths::store_path()))
         .manage(cmd::roblox::RobloxState::new())
+        .manage(cmd::launch::LaunchState::default())
         .invoke_handler(cmd::handler())
         .setup(|app| {
             cmd::login::sweep();
+            let multi = app.state::<state::AppState>().settings().launch.multi_instance;
+            if let Err(e) = cmd::launch::apply_multi(app.handle(), multi) {
+                eprintln!("multi-instance: {e}");
+            }
             shell::build_tray(app.handle())?;
             if let Err(e) = app.global_shortcut().register(SHOW_HOTKEY) {
                 eprintln!("hotkey {SHOW_HOTKEY}: {e}");

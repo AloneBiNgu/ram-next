@@ -43,7 +43,7 @@
   import Checkbox from "../../lib/ui/table/Checkbox.svelte";
   import JoinPanel from "./JoinPanel.svelte";
   import DetailPanel from "./DetailPanel.svelte";
-  import Prompt from "./Prompt.svelte";
+  import Prompt from "../../lib/ui/Prompt.svelte";
   import QuickLoginDialog from "./QuickLoginDialog.svelte";
   import { login, openAdd } from "./AddMenu.svelte";
   import { ALIAS_MAX, DESCRIPTION_MAX, browserOpen, copyCookie, copyText, drag, loadHeadshots, loginOpen, refresh, remove, reorder, setGroup, update, view } from "./store.svelte";
@@ -83,7 +83,6 @@
   let focusedId: number | null = $state(null);
   let anchorId: number | null = null;
   const collapsed = new SvelteSet<string>();
-  let placeInput: HTMLInputElement | null = $state(null);
   let searchInput: HTMLInputElement | null = $state(null);
 
   let editing: number | null = $state(null);
@@ -357,15 +356,6 @@
 
   $effect(() =>
     registerCommands([
-      {
-        id: "accounts.join",
-        group: "selection",
-        icon: "play",
-        label: () => t("cmd.join", { game: "Roblox" }),
-        keys: ["Ctrl", "J"],
-        disabled: () => selected.size === 0,
-        run: () => placeInput?.focus(),
-      },
       { id: "accounts.close", group: "selection", icon: "stop", label: () => t("cmd.closeClient"), keys: ["Ctrl", "W"] },
       {
         id: "accounts.move",
@@ -628,7 +618,7 @@
   </main>
 
   <aside class="aux">
-    <JoinPanel selected={selectedAccounts} bind:placeInput />
+    <JoinPanel selected={selectedAccounts} />
     <DetailPanel
       account={focused}
       position={focused ? selectedIds.indexOf(focused.userId) + 1 : 0}

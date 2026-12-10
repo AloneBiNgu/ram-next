@@ -1,6 +1,7 @@
 //! Tauri commands, one module per feature (`cmd/<feature>.rs` holds its `pub` commands).
 
 pub mod accounts;
+pub mod launch;
 pub mod login;
 pub mod roblox;
 mod settings;
@@ -30,5 +31,14 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         roblox::accounts_quick_login,
         login::login_open,
         login::browser_open,
+        launch::launch_join,
+        launch::launch_cancel,
+        launch::launch_save_target,
+        launch::launch_copy_link,
+        launch::games_info,
+        launch::games_recent,
+        launch::games_favorites,
+        launch::games_favorite_add,
+        launch::games_favorite_remove,
     ]
 }

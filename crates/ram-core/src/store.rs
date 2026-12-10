@@ -7,7 +7,6 @@
 
 use std::{
     fs,
-    io::Write,
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
@@ -19,6 +18,7 @@ use crate::{
     AppError, AppResult,
     account::Account,
     crypto::{self, KdfParams, Key},
+    fsutil,
 };
 
 const MAGIC: &[u8; 8] = b"RAMNEXT\0";
@@ -283,9 +283,6 @@ impl Store {
     /// backup exists or the backup is older than 8 hours.
     pub fn save(&self) -> AppResult<()> {
         let bytes = self.encode()?;
-        if let Some(dir) = self.path.parent() {
-            fs::create_dir_all(dir)?;
-        }
         let bak = with_suffix(&self.path, ".bak");
         if self.path.exists() {
             let stale = fs::metadata(&bak).and_then(|m| m.modified()).map_or(true, |t| {
@@ -296,13 +293,7 @@ impl Store {
                 fs::write(&bak, fs::read(&self.path)?)?;
             }
         }
-        let tmp = with_suffix(&self.path, ".tmp");
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(&bytes)?;
-        f.sync_all()?;
-        drop(f);
-        fs::rename(&tmp, &self.path)?;
-        Ok(())
+        fsutil::write_atomic(&self.path, &bytes)
     }
 }
 

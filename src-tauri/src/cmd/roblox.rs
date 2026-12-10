@@ -217,7 +217,7 @@ pub async fn accounts_refresh(
     Ok(report)
 }
 
-fn data_url(png: &[u8]) -> String {
+pub(crate) fn data_url(png: &[u8]) -> String {
     format!("data:image/png;base64,{}", STANDARD.encode(png))
 }
 

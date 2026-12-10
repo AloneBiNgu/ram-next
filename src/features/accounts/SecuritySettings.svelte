@@ -2,6 +2,7 @@
   import { t } from "../../lib/i18n/index.svelte";
   import Button from "../../lib/ui/Button.svelte";
   import Input from "../../lib/ui/Input.svelte";
+  import SettingRow from "../../lib/ui/SettingRow.svelte";
   import { accounts, setMode, type AppError } from "./store.svelte";
 
   type Action = "set" | "change" | "remove";
@@ -49,11 +50,7 @@
 </script>
 
 <h2>{t("security.title")}</h2>
-<div class="setrow">
-  <div class="lbl">
-    <span>{t("security.protection")}</span>
-    <small>{mode === "password" ? t("security.modePassword") : t("security.modeDpapi")}</small>
-  </div>
+<SettingRow label={t("security.protection")} hint={mode === "password" ? t("security.modePassword") : t("security.modeDpapi")}>
   <div class="btns">
     {#if mode === "password"}
       <Button variant="raised" onclick={() => start("change")}>{t("security.change")}</Button>
@@ -62,7 +59,7 @@
       <Button variant="raised" onclick={() => start("set")}>{t("security.set")}</Button>
     {/if}
   </div>
-</div>
+</SettingRow>
 {#if done}<p class="ok" role="status">{done}</p>{/if}
 {#if action}
   <form onsubmit={submit}>
@@ -91,23 +88,6 @@
     font: 590 13px/20px var(--disp);
     color: var(--t1);
     margin: 28px 0 4px;
-  }
-  .setrow {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 24px;
-    min-height: 56px;
-    border-bottom: 1px solid var(--line-row);
-  }
-  .lbl {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-  }
-  small {
-    color: var(--t3);
-    font-size: 12px;
   }
   .btns {
     display: flex;

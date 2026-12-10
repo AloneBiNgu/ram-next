@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { t } from "../../lib/i18n/index.svelte";
-  import Button from "../../lib/ui/Button.svelte";
-  import Dialog from "../../lib/ui/Dialog.svelte";
-  import Input from "../../lib/ui/Input.svelte";
-  import Textarea from "../../lib/ui/Textarea.svelte";
+  import { t } from "../i18n/index.svelte";
+  import Button from "./Button.svelte";
+  import Dialog from "./Dialog.svelte";
+  import Input from "./Input.svelte";
+  import Textarea from "./Textarea.svelte";
 
   /** Confirm or one-field edit dialog. `field` omitted = plain confirm. */
   type Props = {

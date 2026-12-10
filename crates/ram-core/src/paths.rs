@@ -28,3 +28,11 @@ pub fn webview_dir() -> PathBuf {
 pub fn headshot_dir() -> PathBuf {
     data_dir().join("cache").join("headshots")
 }
+
+pub fn recent_path() -> PathBuf {
+    data_dir().join("recent.json")
+}
+
+pub fn favorites_path() -> PathBuf {
+    data_dir().join("favorites.json")
+}
