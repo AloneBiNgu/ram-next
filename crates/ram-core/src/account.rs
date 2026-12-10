@@ -65,6 +65,9 @@ pub struct Account {
     pub browser_tracker_id: Option<String>,
     #[serde(default)]
     pub valid: bool,
+    /// Last balance read from Roblox; `None` until the first refresh.
+    #[serde(default)]
+    pub robux: Option<i64>,
     #[serde(default)]
     pub order: u32,
 }
@@ -85,6 +88,7 @@ impl Account {
             last_attempted_refresh: None,
             browser_tracker_id: None,
             valid: true,
+            robux: None,
             order: 0,
         }
     }

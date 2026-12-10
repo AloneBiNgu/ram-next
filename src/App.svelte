@@ -16,6 +16,7 @@
   import AutomationPage from "./features/automation/Page.svelte";
   import SettingsPage from "./features/settings/Page.svelte";
   import UnlockScreen from "./features/accounts/UnlockScreen.svelte";
+  import AddMenu from "./features/accounts/AddMenu.svelte";
   import { fixtureStats } from "./features/accounts/fixture";
   import { accounts, drag, selected, setGroup, view } from "./features/accounts/store.svelte";
   import { swatch } from "./features/accounts/format";
@@ -175,7 +176,7 @@
       </Switch>
       <Button icon="tray" title={t("header.trayTitle")} onclick={toTray}>{t("header.tray")}</Button>
       <span class="vr"></span>
-      <Button variant="primary" icon="plus">{t("header.addAccount")}</Button>
+      <AddMenu />
     </header>
     {#if accounts.status.state === "locked"}<UnlockScreen />{:else}<Current />{/if}
   </div>

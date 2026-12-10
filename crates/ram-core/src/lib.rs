@@ -5,6 +5,7 @@ pub mod crypto;
 pub mod error;
 pub mod import;
 pub mod paths;
+pub mod roblox;
 pub mod settings;
 pub mod store;
 

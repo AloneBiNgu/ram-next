@@ -7,10 +7,16 @@
 </script>
 
 <script lang="ts">
-  let { name, color, size = "md" }: { name: string; color: string; size?: "xs" | "sm" | "md" | "lg" } = $props();
+  type Props = { name: string; color: string; size?: "xs" | "sm" | "md" | "lg"; src?: string };
+  let { name, color, size = "md", src = "" }: Props = $props();
 </script>
 
-<span class="av priv {size}" style:background={color} aria-hidden="true">{initials(name)}</span>
+<!-- `src` = Roblox headshot; initials on the swatch until it loads or when there is none. -->
+{#if src}
+  <img class="av priv {size}" {src} alt="" />
+{:else}
+  <span class="av priv {size}" style:background={color} aria-hidden="true">{initials(name)}</span>
+{/if}
 
 <style>
   .av {
@@ -23,6 +29,10 @@
     color: var(--avatar-ink);
     flex: none;
     letter-spacing: 0;
+  }
+  img.av {
+    object-fit: cover;
+    background: var(--o-5);
   }
   .sm {
     width: 18px;

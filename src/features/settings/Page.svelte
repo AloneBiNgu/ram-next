@@ -40,6 +40,14 @@
       <div class="lbl"><span>{t("settings.streamer")}</span><small>{t("settings.streamerHint")}</small></div>
       <Switch checked={settings.streamer_mode} onCheckedChange={(v) => saveSettings({ streamer_mode: v })} label={t("settings.streamer")} />
     </div>
+    <div class="setrow">
+      <div class="lbl"><span>{t("settings.savePasswords")}</span><small>{t("settings.savePasswordsHint")}</small></div>
+      <Switch
+        checked={settings.general.save_passwords}
+        onCheckedChange={(v) => saveSettings({ general: { ...settings.general, save_passwords: v } })}
+        label={t("settings.savePasswords")}
+      />
+    </div>
     <SecuritySettings />
   </div>
 </Page>

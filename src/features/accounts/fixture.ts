@@ -37,6 +37,7 @@ export const fixtureAccounts: Account[] = rows.map(([userId, username, alias, gr
   fields: {},
   lastUse: last == null ? null : minutesAgo(last),
   valid: userId !== 1290384712,
+  robux: null,
   order,
   hasPassword: false,
 }));

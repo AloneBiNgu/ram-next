@@ -9,6 +9,7 @@ license.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["serde"] }
 ram-core.workspace = true
 serde.workspace = true
@@ -18,3 +19,8 @@ tauri-plugin-clipboard-manager = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-global-shortcut = "2"
+tokio = { version = "1", features = ["sync", "time", "rt"] }
+uuid = { version = "1", features = ["v4"] }
+# Same versions as wry's: raw WebView2 cookie manager for a `.roblox.com` domain cookie (see cmd/login.rs).
+webview2-com = "0.39"
+windows-core = "0.62"

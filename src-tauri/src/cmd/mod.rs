@@ -1,6 +1,8 @@
 //! Tauri commands, one module per feature (`cmd/<feature>.rs` holds its `pub` commands).
 
 pub mod accounts;
+pub mod login;
+pub mod roblox;
 mod settings;
 mod shell;
 
@@ -22,5 +24,11 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         accounts::accounts_pick_upstream_file,
         accounts::accounts_import_upstream,
         accounts::accounts_copy_cookie,
+        roblox::accounts_add_cookies,
+        roblox::accounts_refresh,
+        roblox::accounts_headshots,
+        roblox::accounts_quick_login,
+        login::login_open,
+        login::browser_open,
     ]
 }

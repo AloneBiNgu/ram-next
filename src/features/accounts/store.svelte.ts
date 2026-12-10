@@ -18,6 +18,8 @@ export type Account = {
   /** ISO time, null = never used. */
   lastUse: string | null;
   valid: boolean;
+  /** Last Robux balance read by a refresh; null until then. */
+  robux: number | null;
   order: number;
   hasPassword: boolean;
 };
@@ -33,6 +35,11 @@ export type StoreStatus = {
   passwordMin: number;
 };
 export type ImportReport = { added: number; updated: number; skipped: number };
+/** Mirrors `cmd::roblox::Report`: `invalid`/`failed` are `#n` (n-th pasted cookie) or usernames, never cookies. */
+export type AddReport = { added: number; updated: number; duplicates: number; invalid: string[]; failed: string[] };
+/** Mirrors `cmd::roblox::RefreshReport`: usernames. */
+export type RefreshReport = { updated: number; invalid: string[]; failed: string[] };
+export type QuickLoginInfo = { deviceInfo: string | null; location: string | null };
 export type Patch = Partial<Pick<Account, "alias" | "description" | "group" | "fields">>;
 
 export const ALIAS_MAX = 50;
@@ -40,6 +47,8 @@ export const DESCRIPTION_MAX = 5000;
 
 class Accounts {
   list: Account[] = $state.raw([]);
+  /** Headshot data URLs by user id; missing = initials. */
+  headshots: Record<number, string> = $state({});
   status: StoreStatus = $state.raw({ state: "loading", mode: null, error: null, path: "", passwordMin: 8 });
 }
 export const accounts = new Accounts();
@@ -70,6 +79,19 @@ export async function loadAccounts() {
   await listen<AppError>("accounts://save-failed", (e) => showError("accounts.saveFailed", e.payload));
   accounts.status = await invoke<StoreStatus>("store_status");
   if (accounts.status.state === "open") accounts.list = await invoke<Account[]>("accounts_list");
+}
+
+/** Loads headshots for accounts that have none yet (cached on disk by the backend for 24 h). */
+export async function loadHeadshots(ids: number[]) {
+  const missing = ids.filter((id) => !(id in accounts.headshots));
+  if (local || !missing.length) return;
+  for (const id of missing) accounts.headshots[id] = ""; // in flight: ask once
+  try {
+    Object.assign(accounts.headshots, await invoke<Record<number, string>>("accounts_headshots", { ids: missing }));
+  } catch (e) {
+    for (const id of missing) delete accounts.headshots[id];
+    showError("accounts.actionFailed", e);
+  }
 }
 
 /** Runs a store command; failures show a toast and resolve to `undefined`. */
@@ -124,6 +146,25 @@ export async function copyText(text: string) {
 }
 
 export const pickUpstreamFile = () => (local ? Promise.resolve(null) : invoke<string | null>("accounts_pick_upstream_file"));
+
+/** Validates every cookie in `text` with Roblox and adds/updates those accounts. Throws so the dialog can show it. */
+export async function addCookies(text: string): Promise<AddReport> {
+  if (local) return { added: 0, updated: 0, duplicates: 0, invalid: [], failed: [] };
+  return invoke<AddReport>("accounts_add_cookies", { text });
+}
+
+export const refresh = (ids: number[]) => run<RefreshReport>("accounts_refresh", { ids }, () => ({ updated: 0, invalid: [], failed: [] }));
+
+/** Opens the Roblox login window; `id` = log in again as that account (prefilled). Resolves to the window label. */
+export const loginOpen = (id: number | null, prefill: { username: string; password: string } | null = null) =>
+  run<string>("login_open", { id, prefill }, () => "");
+
+export const browserOpen = (id: number) => run("browser_open", { id }, () => undefined);
+
+/** Step 1 (`confirm` false) returns the device asking; step 2 approves. Throws so the dialog can show it inline. */
+export async function quickLogin(id: number, code: string, confirm: boolean) {
+  return invoke<QuickLoginInfo | null>("accounts_quick_login", { id, code, confirm });
+}
 
 /** Throws the backend error (e.g. `import_needs_password`) so the dialog can react to it. */
 export async function importUpstream(path: string, password: string | null): Promise<ImportReport> {

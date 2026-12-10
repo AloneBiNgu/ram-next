@@ -1,6 +1,6 @@
 import type { Key } from "./i18n/index.svelte";
 
-export type ToastMessage = { key: Key; vars?: Record<string, string | number>; undo?: () => void };
+export type ToastMessage = { key: Key; vars?: Record<string, string | number>; undo?: () => void; info?: boolean };
 
 const UNDO_MS = 5000;
 
@@ -14,11 +14,20 @@ export function showError(key: Key, error: unknown) {
   toast.message = { key, vars: { msg } };
 }
 
-/** Info toast with an Undo button that disappears after 5 s. */
-export function showUndo(key: Key, vars: Record<string, string | number>, undo: () => void) {
+function timed(message: ToastMessage) {
   const mine = ++shown;
-  toast.message = { key, vars, undo };
+  toast.message = message;
   setTimeout(() => {
     if (shown === mine) toast.message = null;
   }, UNDO_MS);
+}
+
+/** Info toast with an Undo button that disappears after 5 s. */
+export function showUndo(key: Key, vars: Record<string, string | number>, undo: () => void) {
+  timed({ key, vars, undo });
+}
+
+/** Plain info toast (an action finished) that disappears after 5 s. */
+export function showInfo(key: Key, vars?: Record<string, string | number>) {
+  timed({ key, vars, info: true });
 }

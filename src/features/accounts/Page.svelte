@@ -6,7 +6,6 @@
   let dialog: Dialog | null = $state(null);
   let dialogOpen = $state(false);
   let dialogValue = $state("");
-  let importOpen = $state(false);
 
   const byId = (id: number | null): Account | null => accounts.list.find((a) => a.userId === id) ?? null;
 
@@ -24,7 +23,7 @@
 </script>
 
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { ContextMenu } from "bits-ui";
   import { t } from "../../lib/i18n/index.svelte";
@@ -45,9 +44,11 @@
   import JoinPanel from "./JoinPanel.svelte";
   import DetailPanel from "./DetailPanel.svelte";
   import Prompt from "./Prompt.svelte";
-  import ImportDialog from "./ImportDialog.svelte";
-  import { ALIAS_MAX, DESCRIPTION_MAX, copyCookie, copyText, drag, remove, reorder, setGroup, update, view } from "./store.svelte";
+  import QuickLoginDialog from "./QuickLoginDialog.svelte";
+  import { login, openAdd } from "./AddMenu.svelte";
+  import { ALIAS_MAX, DESCRIPTION_MAX, browserOpen, copyCookie, copyText, drag, loadHeadshots, loginOpen, refresh, remove, reorder, setGroup, update, view } from "./store.svelte";
   import { AGING_DAYS, minutesAgo, minutesSince, swatch } from "./format";
+  import { showInfo } from "../../lib/toast.svelte";
 
   type Filter = "all" | "playing" | "idle" | "attention";
   type Col = "name" | "group" | "state" | "game" | "cpu" | "ram" | "last";
@@ -309,6 +310,43 @@
     return true;
   };
 
+  let quickOpen = $state(false);
+  let quickId: number | null = $state(null);
+  let refreshing = $state(false);
+
+  function openQuick(id: number | null) {
+    if (id == null) return;
+    quickId = id;
+    quickOpen = true;
+  }
+
+  async function doRefresh(ids: number[]) {
+    if (!ids.length || refreshing) return;
+    refreshing = true;
+    const r = await refresh(ids);
+    refreshing = false;
+    if (r) showInfo("accounts.refreshed", { n: r.updated, invalid: r.invalid.length, failed: r.failed.length });
+  }
+
+  /** Triage key 2: focus the next account that needs attention (wraps). */
+  function skipAttention() {
+    const queue = visible.filter(FILTERS.attention);
+    const next = queue[queue.findIndex((a) => a.userId === focusedId) + 1] ?? queue[0];
+    if (!next || next.userId === focusedId) return;
+    selected.clear();
+    selected.add(next.userId);
+    anchorId = next.userId;
+    focusRow(next.userId);
+  }
+
+  const needsLogin = () => focused == null || focused.valid;
+
+  // Headshots for every listed account; the backend caches them for 24 h, so this is cheap after the first run.
+  $effect(() => {
+    const ids = accounts.list.map((a) => a.userId);
+    untrack(() => loadHeadshots(ids)); // reads/writes accounts.headshots: must not re-run this effect
+  });
+
   $effect(() => {
     const sel = selectedAccounts;
     palette.context = sel.length
@@ -348,7 +386,19 @@
         disabled: () => focusedId == null,
         run: () => startEdit(focusedId),
       },
-      { id: "accounts.checkCookie", group: "selection", icon: "shield", label: () => t("cmd.checkCookie"), keys: ["Shift", "C"] },
+      {
+        id: "accounts.refresh",
+        group: "selection",
+        icon: "refresh",
+        label: () => t("cmd.refresh"),
+        keys: ["Shift", "C"],
+        disabled: () => selected.size === 0 || refreshing,
+        run: () => doRefresh(selectedIds),
+      },
+      { id: "accounts.browser", group: "selection", icon: "globe", label: () => t("cmd.openBrowser"), disabled: () => focusedId == null, run: () => focusedId != null && browserOpen(focusedId) },
+      { id: "accounts.quickLogin", group: "selection", icon: "shield", label: () => t("cmd.quickLogin"), disabled: () => focusedId == null, run: () => openQuick(focusedId) },
+      { id: "accounts.relogin", group: "selection", icon: "globe", label: () => t("cmd.relogin"), keys: ["1"], disabled: needsLogin, run: () => focusedId != null && loginOpen(focusedId) },
+      { id: "accounts.skip", group: "selection", icon: "right", label: () => t("cmd.skipAttention"), keys: ["2"], disabled: needsLogin, run: skipAttention },
       {
         id: "accounts.copyCookie",
         group: "selection",
@@ -367,7 +417,6 @@
         disabled: () => selected.size === 0,
         run: () => openDialog("delete", selectedIds),
       },
-      { id: "accounts.import", group: "app", icon: "note", label: () => t("cmd.import"), run: () => (importOpen = true) },
       { id: "accounts.search", group: "app", icon: "search", label: () => t("cmd.filter"), keys: ["Ctrl", "F"], run: () => searchInput?.focus() },
     ]),
   );
@@ -404,7 +453,11 @@
         <Icon name="users" size={18} />
         <h2>{t("accounts.emptyTitle")}</h2>
         <p>{t("accounts.emptyText")}</p>
-        <Button variant="primary" icon="note" onclick={() => (importOpen = true)}>{t("accounts.importOld")}</Button>
+        <div class="blank-acts">
+          <Button variant="primary" icon="globe" onclick={login}>{t("add.login")}</Button>
+          <Button variant="raised" icon="copy" onclick={() => openAdd("cookies")}>{t("add.paste")}</Button>
+          <Button variant="raised" icon="note" onclick={() => openAdd("import")}>{t("accounts.importOld")}</Button>
+        </div>
       </div>
     {:else}
       <div class="bar">
@@ -427,6 +480,7 @@
         {#if selected.size}
           <div class="selbar">
             <span class="cnt"><b>{selected.size}</b> {t("accounts.selectedSuffix")}</span>
+            <Button icon="refresh" disabled={refreshing} onclick={() => doRefresh(selectedIds)}>{t("accounts.refresh")}</Button>
             <Button icon="move" onclick={() => openDialog("move", selectedIds)}>{t("accounts.moveGroup")}</Button>
             <Button icon="x" onclick={() => openDialog("delete", selectedIds)}>{t("accounts.delete")}</Button>
             <IconButton icon="x" label={t("accounts.clearSelection")} onclick={() => selected.clear()} />
@@ -483,7 +537,11 @@
                   >
                     <span role="gridcell"><Checkbox checked={selected.has(a.userId)} label={a.username} onCheckedChange={(v) => toggle(a.userId, v)} /></span>
                     <span class="who" role="gridcell">
-                      <Avatar name={a.username} color={swatch(a.userId)} /><span class="nm priv">{a.username}</span>
+                      <Avatar name={a.username} color={swatch(a.userId)} src={accounts.headshots[a.userId]} />
+                      <span class="names">
+                        <span class="nm priv">{a.username}</span>
+                        {#if a.displayName && a.displayName !== a.username}<span class="dn priv">{a.displayName}</span>{/if}
+                      </span>
                       {#if editing === a.userId}
                         <input
                           class="inline"
@@ -504,7 +562,9 @@
                       {/if}
                     </span>
                     <span class="t3" role="gridcell">{a.groupTitle}</span>
-                    <span class="st" role="gridcell"><StateGlyph state="idle" />{t("state.idle")}</span>
+                    <span class="st" role="gridcell">
+                      {#if a.valid}<StateGlyph state="idle" />{t("state.idle")}{:else}<StateGlyph state="expired" />{t("state.expired")}{/if}
+                    </span>
                     <span class="t3" role="gridcell">—</span>
                     <span class="num t3" role="gridcell">—</span>
                     <span class="num t3" role="gridcell">—</span>
@@ -535,6 +595,19 @@
               <Icon name="move" />{t("accounts.menu.move")}<span class="k"><Kbd size="sm" keys={["M"]} /></span>
             </ContextMenu.Item>
             <ContextMenu.Separator class="sep" />
+            <ContextMenu.Item class="mi" disabled={!menuIds.length || refreshing} onSelect={() => doRefresh(menuIds)}>
+              <Icon name="refresh" />{t("accounts.menu.refresh")}<span class="k"><Kbd size="sm" keys={["Shift", "C"]} /></span>
+            </ContextMenu.Item>
+            <ContextMenu.Item class="mi" disabled={!one} onSelect={() => browserOpen(menuIds[0])}>
+              <Icon name="globe" />{t("accounts.menu.openBrowser")}
+            </ContextMenu.Item>
+            <ContextMenu.Item class="mi" disabled={!one} onSelect={() => openQuick(menuIds[0])}>
+              <Icon name="shield" />{t("accounts.menu.quickLogin")}
+            </ContextMenu.Item>
+            <ContextMenu.Item class="mi" disabled={!one} onSelect={() => loginOpen(menuIds[0])}>
+              <Icon name="globe" />{t("accounts.menu.relogin")}
+            </ContextMenu.Item>
+            <ContextMenu.Separator class="sep" />
             <ContextMenu.Item class="mi" disabled={!one} onSelect={() => openDialog("copyCookie", menuIds)}>
               <Icon name="copy" />{t("accounts.menu.copyCookie")}<span class="k">{t("palette.needsConfirm")}</span>
             </ContextMenu.Item>
@@ -562,6 +635,13 @@
       total={selected.size}
       oncopycookie={() => focusedId != null && openDialog("copyCookie", [focusedId])}
       onnote={() => focusedId != null && openDialog("description", [focusedId])}
+      onbrowser={() => focusedId != null && browserOpen(focusedId)}
+      onquick={() => openQuick(focusedId)}
+      onrefresh={() => focusedId != null && doRefresh([focusedId])}
+      onrelogin={() => focusedId != null && loginOpen(focusedId)}
+      onskip={skipAttention}
+      avatar={focused ? accounts.headshots[focused.userId] : ""}
+      {refreshing}
     />
   </aside>
 </div>
@@ -569,7 +649,7 @@
 {#if dialogProps}
   <Prompt bind:open={dialogOpen} bind:value={dialogValue} {...dialogProps} onconfirm={confirmDialog} />
 {/if}
-<ImportDialog bind:open={importOpen} />
+<QuickLoginDialog bind:open={quickOpen} account={byId(quickId)} />
 
 <style>
   .page {
@@ -643,10 +723,25 @@
     align-items: center;
     gap: 8px;
   }
+  .names {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    max-width: 220px;
+    min-width: 0;
+  }
   .nm {
     font-weight: 510;
     color: var(--t1);
-    flex: none;
+    line-height: 16px;
+  }
+  .dn {
+    font-size: 11.5px;
+    line-height: 14px;
+    color: var(--t3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .al {
     flex: 1;
@@ -714,6 +809,10 @@
     color: var(--t2);
     max-width: 52ch;
     margin-bottom: 6px;
+  }
+  .blank-acts {
+    display: flex;
+    gap: 6px;
   }
   .aux {
     border-left: 1px solid var(--line);

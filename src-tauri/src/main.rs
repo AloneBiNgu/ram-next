@@ -11,6 +11,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 const SHOW_HOTKEY: &str = "ctrl+shift+r";
 
 fn main() {
+    ram_core::roblox::install_crypto();
     let settings_path = paths::settings_path();
     let settings = Settings::load(&settings_path).unwrap_or_else(|e| {
         eprintln!("settings: {e}; using defaults");
@@ -33,8 +34,10 @@ fn main() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(state::AppState::new(settings, settings_path))
         .manage(cmd::accounts::AccountsState::load(paths::store_path()))
+        .manage(cmd::roblox::RobloxState::new())
         .invoke_handler(cmd::handler())
         .setup(|app| {
+            cmd::login::sweep();
             shell::build_tray(app.handle())?;
             if let Err(e) = app.global_shortcut().register(SHOW_HOTKEY) {
                 eprintln!("hotkey {SHOW_HOTKEY}: {e}");
@@ -42,7 +45,10 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { .. } = event {
+            // Only the main window decides about quitting; login/browser windows just close.
+            if let WindowEvent::CloseRequested { .. } = event
+                && window.label() == shell::MAIN
+            {
                 let app = window.app_handle();
                 if !app.state::<state::AppState>().settings().close_to_tray {
                     app.exit(0);

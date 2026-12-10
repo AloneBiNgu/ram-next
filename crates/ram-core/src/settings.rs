@@ -22,9 +22,18 @@ pub enum Theme {
 }
 
 /// Per-section settings; later slices add their fields here.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct General {}
+pub struct General {
+    /// Keep the password typed into a prefilled login (upstream `SavePasswords`, default on).
+    pub save_passwords: bool,
+}
+
+impl Default for General {
+    fn default() -> Self {
+        Self { save_passwords: true }
+    }
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -146,6 +155,7 @@ mod tests {
         let s = Settings::load(&path).unwrap();
         assert_eq!(s.theme, Theme::Light);
         assert!(s.close_to_tray);
+        assert!(s.general.save_passwords, "upstream SavePasswords defaults to true");
         let _ = fs::remove_dir_all(dir);
     }
 

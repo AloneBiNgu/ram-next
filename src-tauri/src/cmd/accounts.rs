@@ -30,8 +30,8 @@ enum Slot {
     Failed(AppError),
 }
 
-/// Runs slow work (Argon2) off the async runtime's workers.
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
+/// Runs slow or blocking work (Argon2, disk, WebView2 calls) off the async runtime's workers.
+pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
     spawn_blocking(f)
         .await
         .map_err(|e| AppError::new("task", e.to_string()))?
@@ -74,12 +74,12 @@ impl AccountsState {
         }
     }
 
-    fn with_open<T>(&self, f: impl FnOnce(&Store) -> AppResult<T>) -> AppResult<T> {
+    pub(crate) fn with_open<T>(&self, f: impl FnOnce(&Store) -> AppResult<T>) -> AppResult<T> {
         self.with_open_mut(|s| f(s))
     }
 
     /// Applies `f` to the open store, tells every window and schedules a debounced save.
-    fn edit<T>(&self, app: &AppHandle, f: impl FnOnce(&mut Store) -> AppResult<T>) -> AppResult<T> {
+    pub(crate) fn edit<T>(&self, app: &AppHandle, f: impl FnOnce(&mut Store) -> AppResult<T>) -> AppResult<T> {
         let (out, rows) = self.with_open_mut(|s| Ok((f(s)?, rows(s))))?;
         self.dirty.store(true, Ordering::SeqCst);
         let _ = app.emit(CHANGED, &rows);
@@ -108,6 +108,16 @@ impl AccountsState {
     }
 }
 
+/// `flush` (DPAPI/Argon2 + disk) from async code, on a blocking thread.
+pub(crate) async fn flush_async(app: &AppHandle) {
+    let app = app.clone();
+    let _ = blocking(move || {
+        app.state::<AccountsState>().flush(&app);
+        Ok(())
+    })
+    .await;
+}
+
 /// What the UI sees of an account: never the cookie or password.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -123,6 +133,7 @@ pub struct AccountRow {
     fields: BTreeMap<String, String>,
     last_use: Option<DateTime<Utc>>,
     valid: bool,
+    robux: Option<i64>,
     order: u32,
     has_password: bool,
 }
@@ -145,6 +156,7 @@ fn rows(store: &Store) -> Vec<AccountRow> {
                 fields: a.fields.clone(),
                 last_use: a.last_use,
                 valid: a.valid,
+                robux: a.robux,
                 order: a.order,
                 has_password: a.password.is_some(),
             }
@@ -373,7 +385,7 @@ pub async fn accounts_import_upstream(
 ) -> AppResult<ImportReport> {
     let incoming = blocking(move || import::decode(&std::fs::read(&path)?, password.as_deref())).await?;
     let report = state.edit(&app, |s| Ok(import::merge(s, incoming)))?;
-    state.flush(&app);
+    flush_async(&app).await;
     Ok(report)
 }
 

@@ -13,8 +13,8 @@
 </script>
 
 {#if toast.message}
-  <div class="toast" role={toast.message.undo ? "status" : "alert"}>
-    {#if !toast.message.undo}<StateGlyph state="expired" />{/if}
+  <div class="toast" role={toast.message.undo || toast.message.info ? "status" : "alert"}>
+    {#if !toast.message.undo && !toast.message.info}<StateGlyph state="expired" />{/if}
     <p>{t(toast.message.key, toast.message.vars)}</p>
     {#if toast.message.undo}<Button variant="raised" size="sm" onclick={undo}>{t("toast.undo")}</Button>{/if}
     <IconButton icon="x" size={12} label={t("toast.dismiss")} onclick={() => (toast.message = null)} />

@@ -8,7 +8,7 @@ export type Settings = {
   theme: "dark" | "light" | "system";
   close_to_tray: boolean;
   streamer_mode: boolean;
-  general: Record<string, never>;
+  general: { save_passwords: boolean };
   launch: Record<string, never>;
   watcher: Record<string, never>;
   webapi: Record<string, never>;
@@ -20,7 +20,7 @@ const DEFAULTS: Settings = {
   theme: "dark",
   close_to_tray: true,
   streamer_mode: false,
-  general: {},
+  general: { save_passwords: true },
   launch: {},
   watcher: {},
   webapi: {},

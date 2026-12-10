@@ -19,3 +19,12 @@ pub fn settings_path() -> PathBuf {
 pub fn store_path() -> PathBuf {
     data_dir().join("accounts.dat")
 }
+
+/// Per-window WebView2 profiles (login, browser); each is deleted when its window closes.
+pub fn webview_dir() -> PathBuf {
+    data_dir().join("webview")
+}
+
+pub fn headshot_dir() -> PathBuf {
+    data_dir().join("cache").join("headshots")
+}

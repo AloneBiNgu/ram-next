@@ -10,6 +10,9 @@ chacha20poly1305 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 crypto_secretbox = "0.1"
 getrandom = "0.3"
+# ring instead of reqwest's default aws-lc: no cmake/NASM, faster builds.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "gzip", "json", "http2", "charset"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"
@@ -17,3 +20,7 @@ thiserror.workspace = true
 toml.workspace = true
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
 zeroize = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
+wiremock = "0.6"

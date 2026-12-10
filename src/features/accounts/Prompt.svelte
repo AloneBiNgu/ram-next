@@ -3,6 +3,7 @@
   import Button from "../../lib/ui/Button.svelte";
   import Dialog from "../../lib/ui/Dialog.svelte";
   import Input from "../../lib/ui/Input.svelte";
+  import Textarea from "../../lib/ui/Textarea.svelte";
 
   /** Confirm or one-field edit dialog. `field` omitted = plain confirm. */
   type Props = {
@@ -33,11 +34,9 @@
   <form onsubmit={submit}>
     {#if field === "input"}
       <Input bind:value aria-label={title} aria-invalid={tooLong} />
+      {#if max != null}<p class="count" class:over={tooLong}>{[...value].length} / {max}</p>{/if}
     {:else if field === "textarea"}
-      <textarea bind:value aria-label={title} aria-invalid={tooLong} rows="6" spellcheck="false"></textarea>
-    {/if}
-    {#if max != null && field}
-      <p class="count" class:over={tooLong}>{[...value].length} / {max}</p>
+      <Textarea bind:value aria-label={title} rows={6} over={tooLong} count={max != null ? `${[...value].length} / ${max}` : undefined} />
     {/if}
     {#if suggestions.length}
       <div class="chips">
@@ -58,23 +57,6 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-  }
-  textarea {
-    width: 100%;
-    resize: vertical;
-    padding: 8px 10px;
-    background: var(--field);
-    border: 0;
-    border-radius: var(--r-item);
-    box-shadow: inset 0 0 0 1px var(--o-8);
-    color: var(--t1);
-    font: inherit;
-    outline: 0;
-  }
-  textarea:focus {
-    box-shadow:
-      inset 0 0 0 1px var(--clay-line),
-      0 0 0 3px var(--clay-glow);
   }
   .count {
     align-self: flex-end;
