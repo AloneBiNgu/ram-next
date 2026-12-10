@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::control::Priority;
+use crate::{AppError, AppResult};
 
 pub const FIELD_PRIORITY: &str = "RAMNext_Priority";
 pub const FIELD_AFFINITY: &str = "RAMNext_Affinity";
@@ -64,6 +65,14 @@ impl Rules {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
+
+    /// An FPS cap or CPU set of 0 is refused (it would stall or starve the client).
+    pub fn validate(&self) -> AppResult<()> {
+        if self.max_fps == Some(0) || self.affinity == Some(0) {
+            return Err(AppError::new("rules_invalid", "FPS and CPU set must be above 0"));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -92,5 +101,29 @@ mod tests {
         fields.insert(FIELD_AFFINITY.into(), "0".into());
         fields.insert(FIELD_PRIORITY.into(), "turbo".into());
         assert!(Rules::from_fields(&fields).is_empty());
+    }
+
+    #[test]
+    fn zero_fps_or_cpu_set_is_invalid() {
+        assert!(Rules::default().validate().is_ok());
+        let fps = Rules {
+            max_fps: Some(0),
+            ..Rules::default()
+        };
+        let cpu = Rules {
+            affinity: Some(0),
+            ..Rules::default()
+        };
+        assert_eq!(fps.validate().unwrap_err().code, "rules_invalid");
+        assert_eq!(cpu.validate().unwrap_err().code, "rules_invalid");
+        assert!(
+            Rules {
+                max_fps: Some(30),
+                affinity: Some(1),
+                ..Rules::default()
+            }
+            .validate()
+            .is_ok()
+        );
     }
 }

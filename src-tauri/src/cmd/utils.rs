@@ -40,7 +40,7 @@ impl UtilsState {
 }
 
 /// The account's cookie and BrowserTrackerID (created and persisted when missing, as a launch does).
-fn session(app: &AppHandle, id: u64) -> AppResult<(Secret, String)> {
+pub(crate) fn session(app: &AppHandle, id: u64) -> AppResult<(Secret, String)> {
     let state = app.state::<AccountsState>();
     let missing = || AppError::new("account_not_found", id.to_string());
     let (cookie, tracker) = state.with_open(|s| {
@@ -228,15 +228,21 @@ pub async fn utils_set_display_name(
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Blocked {
-    users: Vec<NamedUser>,
+    pub(crate) users: Vec<NamedUser>,
     names_error: Option<AppError>,
 }
 
 #[tauri::command]
-pub async fn utils_blocked(app: AppHandle, roblox: State<'_, RobloxState>, account_id: u64) -> AppResult<Blocked> {
-    let (cookie, tracker) = session(&app, account_id)?;
-    let ids = roblox.0.blocked_users(cookie.expose(), &tracker).await?;
-    let (mut users, names_error) = match roblox.0.user_names(&ids).await {
+pub async fn utils_blocked(app: AppHandle, account_id: u64) -> AppResult<Blocked> {
+    blocked(&app, account_id).await
+}
+
+/// [`utils_blocked`] for the Web API too.
+pub(crate) async fn blocked(app: &AppHandle, account_id: u64) -> AppResult<Blocked> {
+    let (cookie, tracker) = session(app, account_id)?;
+    let client = app.state::<RobloxState>().0.clone();
+    let ids = client.blocked_users(cookie.expose(), &tracker).await?;
+    let (mut users, names_error) = match client.user_names(&ids).await {
         Ok(named) => (named, None),
         Err(e) => (Vec::new(), Some(e)),
     };
@@ -284,6 +290,40 @@ pub async fn utils_unblock_all(
         .0
         .unblock_everyone(cookie.expose(), &tracker, UNBLOCK_GAP, &state.0.cancel)
         .await
+}
+
+/// Web API `UnblockEveryone`: answers once the run started (upstream answered at once) and unblocks in the
+/// background; another long run going → `utils_busy` now. The outcome is logged with the account id only.
+pub(crate) fn unblock_all_background(app: &AppHandle, account_id: u64) -> AppResult<()> {
+    let (cookie, tracker) = session(app, account_id)?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<UtilsState>();
+        let run = match state.begin() {
+            Ok(r) => r,
+            Err(e) => {
+                let _ = tx.send(Err(e));
+                return;
+            }
+        };
+        let _ = tx.send(Ok(()));
+        let client = app.state::<RobloxState>().0.clone();
+        match client
+            .unblock_everyone(cookie.expose(), &tracker, UNBLOCK_GAP, &state.0.cancel)
+            .await
+        {
+            Ok(r) => eprintln!(
+                "webapi: unblock everyone, account {account_id}: {} unblocked, {} failed",
+                r.unblocked,
+                r.failed.len()
+            ),
+            Err(e) => eprintln!("webapi: unblock everyone, account {account_id}: stopped ({})", e.code),
+        }
+        drop(run);
+    });
+    rx.recv()
+        .unwrap_or_else(|_| Err(AppError::new("task", "the unblock run did not start")))
 }
 
 /// Signs out every other session; returns whether Roblox issued a new cookie (stored at once).

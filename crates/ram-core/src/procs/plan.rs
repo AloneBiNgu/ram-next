@@ -19,6 +19,8 @@ pub const TRIM_EVERY_S: u64 = 300;
 pub struct Tracked {
     /// Unix s the loop first saw this pid.
     pub first_seen: u64,
+    /// The client's account as of the last plan (`None` = unknown).
+    pub account_id: Option<u64>,
     ruled: bool,
     placed: bool,
     minimized: bool,
@@ -39,6 +41,15 @@ impl Tracked {
     /// The account's rules changed: they apply again on the next scan.
     pub fn rules_changed(&mut self) {
         (self.ruled, self.minimized, self.trimmed_at) = (false, false, None);
+    }
+}
+
+/// The rules of accounts `ids` changed: only their clients get them again.
+pub fn rules_changed<'a>(tracked: impl IntoIterator<Item = &'a mut Tracked>, ids: &[u64]) {
+    for t in tracked {
+        if t.account_id.is_some_and(|id| ids.contains(&id)) {
+            t.rules_changed();
+        }
     }
 }
 
@@ -69,6 +80,7 @@ pub struct Plan {
 /// The plan for client `c`; `rules` and `rect` are its account's (both `None` for an unknown account).
 pub fn plan(s: &Scan, c: &ClientInfo, t: &mut Tracked, rules: Option<&Rules>, rect: Option<Rect>) -> Plan {
     let mut p = Plan::default();
+    t.account_id = c.account_id;
     if let Some(r) = rules {
         if !t.ruled {
             p.controls
@@ -207,6 +219,33 @@ mod tests {
         assert_eq!(
             plan(&scan(&w, T0, true), &client(9), &mut t, None, None),
             Plan::default()
+        );
+    }
+
+    #[test]
+    fn rules_change_resets_only_that_accounts_clients() {
+        let w = Watcher::default();
+        let r = Rules {
+            priority: Some(Priority::BelowNormal),
+            ..Rules::default()
+        };
+        let mut other = client(9);
+        other.account_id = Some(8);
+        let (mut a, mut b) = (Tracked::new(T0), Tracked::new(T0));
+        plan(&scan(&w, T0, false), &client(9), &mut a, Some(&r), None);
+        plan(&scan(&w, T0, false), &other, &mut b, Some(&r), None);
+        rules_changed([&mut a, &mut b], &[7]);
+        assert_eq!(
+            plan(&scan(&w, T0, false), &client(9), &mut a, Some(&r), None)
+                .controls
+                .len(),
+            1
+        );
+        assert!(
+            plan(&scan(&w, T0, false), &other, &mut b, Some(&r), None)
+                .controls
+                .is_empty(),
+            "account 8's client keeps its applied rules"
         );
     }
 

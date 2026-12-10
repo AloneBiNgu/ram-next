@@ -290,11 +290,30 @@ fn ip_lookup_http(e: RobloxError) -> AppError {
 }
 
 impl Client {
-    /// Where job `job` of `place` runs. Asks gamejoin for the join script with the account's cookie (this only returns
-    /// connection data, nothing is launched), then geolocates the address with `ip_api` (upstream `IPApiLink`).
-    /// Endpoint: POST `gamejoin.roblox.com/v1/join-game-instance {placeId, gameId, gameJoinAttemptId}` (upstream
-    /// `Account.SetServer`; the website's current call and the Udmux-first address read follow RoValra
-    /// https://github.com/NotValra/RoValra/blob/main/src/content/core/apis/serverApi.js). Unauthenticated → 401 (checked live).
+    /// gamejoin's answer for joining job `job` of `place` as the cookie's account. Only connection data comes back;
+    /// nothing is launched. Endpoint: POST `gamejoin.roblox.com/v1/join-game-instance {placeId, gameId,
+    /// gameJoinAttemptId}` (upstream `Account.SetServer`). Unauthenticated → 401 (checked live 2026-12-11).
+    async fn join_instance(&self, cookie: &str, place: u64, job: &str) -> Result<Value, RobloxError> {
+        let url = format!("{}/v1/join-game-instance", self.urls.gamejoin);
+        let body =
+            json!({ "placeId": place, "gameId": job, "gameJoinAttemptId": crate::launch::uri::join_attempt_id() });
+        self.json(Some(cookie), Method::POST, &url, Some(&body)).await
+    }
+
+    /// Upstream `Account.SetServer` (Web API `SetServer`): asks gamejoin to put the account in job `job`. Upstream's
+    /// reply text: the answer itself when it has no join script (Roblox's reason: full, ended…), else "Success".
+    pub async fn set_server(&self, cookie: &str, place: u64, job: &str) -> AppResult<String> {
+        let reply = self.join_instance(cookie, place, job).await?;
+        Ok(match reply.get("joinScriptUrl") {
+            None | Some(Value::Null) => reply.to_string(),
+            Some(_) => "Success".into(),
+        })
+    }
+
+    /// Where job `job` of `place` runs: the join answer's address ([`Self::join_instance`]; the website's current
+    /// call and the Udmux-first address read follow RoValra
+    /// https://github.com/NotValra/RoValra/blob/main/src/content/core/apis/serverApi.js), geolocated with `ip_api`
+    /// (upstream `IPApiLink`).
     pub async fn server_region(
         &self,
         cookie: &str,
@@ -306,10 +325,7 @@ impl Client {
         if let Some(r) = cache.get(job) {
             return Ok(r);
         }
-        let url = format!("{}/v1/join-game-instance", self.urls.gamejoin);
-        let body =
-            json!({ "placeId": place, "gameId": job, "gameJoinAttemptId": crate::launch::uri::join_attempt_id() });
-        let reply: Value = self.json(Some(cookie), Method::POST, &url, Some(&body)).await?;
+        let reply = self.join_instance(cookie, place, job).await?;
         let (ip, port) = join_address(&reply)?;
         let lookup = ip_url(ip_api, &ip)?;
         let mut fields: Map<String, Value> = self

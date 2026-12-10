@@ -289,15 +289,16 @@ async fn run_queue(app: AppHandle, cfg: Launch, jobs: Vec<Job>, base_fps: Option
     let mut cancelled = false;
     let delay = Duration::from_secs(u64::from(cfg.join_delay_s));
     let n = jobs.len();
-    // Only a batch with a per-account cap rewrites the flag per launch (async joins may race on the file).
-    let base = jobs.iter().any(|j| j.fps.is_some()).then_some(base_fps);
+    // shortcut: async joins may race on the shared ClientAppSettings.json, so with async_join on an account can start
+    // with a neighbour's cap; make per-account caps exact by launching such batches one at a time if that matters.
+    let has_caps = jobs.iter().any(|j| j.fps.is_some());
     for (i, job) in jobs.into_iter().enumerate() {
         if cancelled || state.cancel.load(Ordering::SeqCst) {
             cancelled = true;
             emit(&app, job.id, Step::Cancelled, None);
             continue;
         }
-        let fps = base.map(|b| job.fps.or(b));
+        let fps = client_settings::account_fps(base_fps, has_caps, job.fps);
         let fut = join_one(app.clone(), client.clone(), cfg.clone(), job, fps);
         if cfg.async_join {
             set.spawn(fut);
@@ -322,19 +323,20 @@ async fn run_queue(app: AppHandle, cfg: Launch, jobs: Vec<Job>, base_fps: Option
 /// Starts joining `ids` in the background, `join_delay_s` apart; progress arrives as `launch://progress`.
 /// An empty `target` makes each account use its saved PlaceId/JobId.
 #[tauri::command]
-pub async fn launch_join(
-    app: AppHandle,
-    launch: State<'_, LaunchState>,
-    ids: Vec<u64>,
-    target: JoinInput,
-) -> AppResult<()> {
+pub async fn launch_join(app: AppHandle, ids: Vec<u64>, target: JoinInput) -> AppResult<()> {
+    join(&app, ids, target).await
+}
+
+/// [`launch_join`] for other callers (the Web API).
+pub async fn join(app: &AppHandle, ids: Vec<u64>, target: JoinInput) -> AppResult<()> {
+    let launch = app.state::<LaunchState>();
     if launch.running.swap(true, Ordering::SeqCst) {
         return Err(AppError::new("launch_busy", "a join is already running"));
     }
     let started = async {
         let cfg = app.state::<AppState>().settings().launch.clone();
         // Retry a mutex refused at startup (a client was running); still refused → join without it.
-        if let Err(e) = apply_multi(&app, cfg.multi_instance) {
+        if let Err(e) = apply_multi(app, cfg.multi_instance) {
             eprintln!("multi-instance: {e}");
         }
         let c = cfg.clone();
@@ -342,7 +344,7 @@ pub async fn launch_join(
         for w in warnings {
             let _ = app.emit(WARNING, &w);
         }
-        let jobs = jobs(&app, &ids, &target)?;
+        let jobs = jobs(app, &ids, &target)?;
         AppResult::Ok((cfg, jobs, base_fps))
     }
     .await;
@@ -355,7 +357,7 @@ pub async fn launch_join(
     };
     launch.cancel.store(false, Ordering::SeqCst);
     for j in &jobs {
-        emit(&app, j.id, Step::Queued, None);
+        emit(app, j.id, Step::Queued, None);
     }
     tauri::async_runtime::spawn(run_queue(app.clone(), cfg, jobs, base_fps));
     Ok(())

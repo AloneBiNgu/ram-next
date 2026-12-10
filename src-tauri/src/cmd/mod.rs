@@ -9,6 +9,7 @@ pub mod servers;
 mod settings;
 mod shell;
 pub mod utils;
+pub mod webapi;
 
 /// The one command list. Each slice adds its `mod <feature>;` above and appends its own commands here.
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
@@ -75,5 +76,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         procs::watcher_stop,
         procs::presence_last,
         procs::presence_refresh,
+        webapi::webapi_status,
+        webapi::webapi_log,
+        webapi::webapi_set_password,
     ]
 }

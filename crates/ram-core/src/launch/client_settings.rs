@@ -91,6 +91,13 @@ pub fn fps_of(flags: &Flags) -> Option<u32> {
     flags.get(FPS_FLAG)?.as_u64()?.try_into().ok()
 }
 
+/// The FPS flag to write right before one account of a batch launches. `None` = write nothing (no account of the
+/// batch has its own cap, so the batch patch stands); `Some(v)` = write `v`, the account's own cap or else the batch
+/// value `base` (`None` removes the flag), so one account's cap never leaks into the next launch.
+pub fn account_fps(base: Option<u32>, batch_has_caps: bool, own: Option<u32>) -> Option<Option<u32>> {
+    batch_has_caps.then_some(own.or(base))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,6 +107,22 @@ mod tests {
         let d = std::env::temp_dir().join(format!("ram-core-cs-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         d
+    }
+
+    #[test]
+    fn account_fps_only_when_the_batch_has_caps() {
+        assert_eq!(account_fps(Some(120), false, None), None);
+        assert_eq!(account_fps(Some(120), true, Some(30)), Some(Some(30)));
+        assert_eq!(
+            account_fps(Some(120), true, None),
+            Some(Some(120)),
+            "back to the batch value"
+        );
+        assert_eq!(
+            account_fps(None, true, None),
+            Some(None),
+            "no batch value: the flag is removed"
+        );
     }
 
     #[test]

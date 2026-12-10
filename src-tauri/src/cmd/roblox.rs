@@ -16,7 +16,7 @@ use ram_core::{
     store::Store,
 };
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tokio::{sync::Semaphore, task::JoinSet, time::sleep};
 
 use super::accounts::{AccountsState, blocking, flush_async};
@@ -168,6 +168,20 @@ pub async fn accounts_add_cookies(
     })?;
     flush_async(&app).await;
     Ok(report)
+}
+
+/// Web API `ImportCookie`: validates one cookie and adds (or refreshes) its account, saved at once.
+pub(crate) async fn add_cookie(app: &AppHandle, cookie: &str) -> AppResult<()> {
+    let state = app.state::<AccountsState>();
+    state.with_open(|_| Ok(()))?;
+    let client = app.state::<RobloxState>().0.clone();
+    let user = identify(&client, cookie).await?;
+    state.edit(app, |s| {
+        upsert_user(s, &user, Secret::new(cookie));
+        Ok(())
+    })?;
+    flush_async(app).await;
+    Ok(())
 }
 
 /// Re-reads identity, Robux and cookie validity; a 401 marks the account invalid.

@@ -39,6 +39,7 @@ fn main() {
         .manage(cmd::servers::ServersState::default())
         .manage(cmd::utils::UtilsState::default())
         .manage(cmd::procs::ProcsState::new())
+        .manage(cmd::webapi::WebApiState::load())
         .invoke_handler(cmd::handler())
         .setup(|app| {
             cmd::login::sweep();
@@ -48,6 +49,7 @@ fn main() {
             }
             cmd::utils::start_refresh_timer(app.handle().clone());
             cmd::procs::start(app.handle().clone());
+            cmd::webapi::apply(app.handle());
             shell::build_tray(app.handle())?;
             if let Err(e) = app.global_shortcut().register(SHOW_HOTKEY) {
                 eprintln!("hotkey {SHOW_HOTKEY}: {e}");
@@ -55,14 +57,16 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Only the main window decides about quitting; login/browser windows just close.
-            if let WindowEvent::CloseRequested { .. } = event
-                && window.label() == shell::MAIN
-            {
-                let app = window.app_handle();
-                if !app.state::<state::AppState>().settings().close_to_tray {
+            if window.label() != shell::MAIN {
+                return; // only the main window decides about quitting; login/browser windows just close
+            }
+            let app = window.app_handle();
+            match event {
+                WindowEvent::CloseRequested { .. } if !app.state::<state::AppState>().settings().close_to_tray => {
                     app.exit(0);
                 }
+                WindowEvent::Destroyed => app.state::<cmd::procs::ProcsState>().window_gone(),
+                _ => {}
             }
         })
         .build(tauri::generate_context!())

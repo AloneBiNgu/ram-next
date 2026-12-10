@@ -52,6 +52,18 @@ export type WatcherSettings = {
   read_interval: number;
 };
 
+/** Mirrors `ram_core::settings::WebServer` (upstream `[WebServer]` keys; `enabled` = `[Developer] EnableWebServer`). */
+export type WebServerSettings = {
+  enabled: boolean;
+  port: number;
+  allow_get_cookie: boolean;
+  allow_get_accounts: boolean;
+  allow_launch_account: boolean;
+  allow_account_editing: boolean;
+  every_request_requires_password: boolean;
+  allow_external_connections: boolean;
+};
+
 /** Mirrors `ram_core::settings::Settings`. */
 export type Settings = {
   language: "vi" | "en";
@@ -64,7 +76,7 @@ export type Settings = {
   accounts: AccountSettings;
   watcher: WatcherSettings;
   processes: { tick_ms: number };
-  webapi: Record<string, never>;
+  webserver: WebServerSettings;
   nexus: Record<string, never>;
 };
 
@@ -106,7 +118,16 @@ const DEFAULTS: Settings = {
     read_interval: 250,
   },
   processes: { tick_ms: 1000 },
-  webapi: {},
+  webserver: {
+    enabled: false,
+    port: 7963,
+    allow_get_cookie: false,
+    allow_get_accounts: false,
+    allow_launch_account: false,
+    allow_account_editing: false,
+    every_request_requires_password: false,
+    allow_external_connections: false,
+  },
   nexus: {},
 };
 

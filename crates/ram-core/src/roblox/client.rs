@@ -130,6 +130,18 @@ fn key(cookie: &str) -> u64 {
     h.finish()
 }
 
+/// The `Cookie` header for a session; `tracker` adds the BrowserTrackerID cookie (`RBXEventTrackerV2`) some
+/// apis.roblox.com services want with the session. Marked sensitive so it never shows in debug output.
+fn session_cookie(cookie: &str, tracker: Option<&str>) -> Result<HeaderValue, RobloxError> {
+    let jar = match tracker {
+        Some(t) => format!(".ROBLOSECURITY={cookie}; RBXEventTrackerV2=browserid={t}"),
+        None => format!(".ROBLOSECURITY={cookie}"),
+    };
+    let mut v = HeaderValue::from_str(&jar).map_err(|_| RobloxError::CookieInvalid)?;
+    v.set_sensitive(true);
+    Ok(v)
+}
+
 /// Installs the process-wide TLS provider. Call once at startup, before the first `Client::new`
 /// (which panics without it). Later calls are no-ops.
 pub fn install_crypto() {
@@ -168,14 +180,7 @@ impl Client {
     ) -> Result<Response, RobloxError> {
         let mut req = self.http.request(method.clone(), url);
         if let Some(c) = cookie {
-            // `RBXEventTrackerV2` carries the BrowserTrackerID some apis.roblox.com services want with the session.
-            let jar = match tracker {
-                Some(t) => format!(".ROBLOSECURITY={c}; RBXEventTrackerV2=browserid={t}"),
-                None => format!(".ROBLOSECURITY={c}"),
-            };
-            let mut v = HeaderValue::from_str(&jar).map_err(|_| RobloxError::CookieInvalid)?;
-            v.set_sensitive(true);
-            req = req.header(COOKIE, v);
+            req = req.header(COOKIE, session_cookie(c, tracker)?);
             if let Some(t) = self.csrf().get(&key(c)) {
                 req = req.header(CSRF, t);
             }
@@ -252,6 +257,42 @@ impl Client {
     pub async fn download(&self, url: &str) -> Result<Vec<u8>, RobloxError> {
         let res = self.send(None, Method::GET, url, None).await?;
         Ok(res.bytes().await.map_err(network)?.to_vec())
+    }
+
+    /// A fresh CSRF token for the cookie (upstream `Account.GetCSRFToken`, its "is this session alive" check): POST
+    /// `auth.roblox.com/v1/authentication-ticket/` without a token; Roblox answers 403 + `x-csrf-token`. Any other
+    /// answer means no session (upstream's rule). The token is cached for later calls.
+    pub async fn csrf_token(&self, cookie: &str) -> Result<String, RobloxError> {
+        let url = format!("{}/v1/authentication-ticket/", self.urls.auth);
+        // Not `once`: it sends the cached token, and with a valid token Roblox would issue a launch ticket.
+        let res = self
+            .http
+            .post(&url)
+            .header(COOKIE, session_cookie(cookie, None)?)
+            .header(REFERER, "https://www.roblox.com/")
+            .send()
+            .await
+            .map_err(network)?;
+        let token = res
+            .headers()
+            .get(CSRF)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default();
+        match res.status() {
+            StatusCode::FORBIDDEN if !token.is_empty() => {
+                self.csrf().insert(key(cookie), token.to_owned());
+                Ok(token.to_owned())
+            }
+            StatusCode::TOO_MANY_REQUESTS => Err(RobloxError::RateLimited {
+                retry_after: retry_after(&res),
+            }),
+            _ => Err(RobloxError::CookieInvalid),
+        }
+    }
+
+    /// The last CSRF token seen for the cookie, without asking Roblox.
+    pub fn cached_csrf(&self, cookie: &str) -> Option<String> {
+        self.csrf().get(&key(cookie)).cloned()
     }
 }
 

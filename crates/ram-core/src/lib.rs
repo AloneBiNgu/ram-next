@@ -19,5 +19,6 @@ pub mod servers;
 pub mod settings;
 pub mod store;
 pub mod utils;
+pub mod webapi;
 
 pub use error::{AppError, AppResult};

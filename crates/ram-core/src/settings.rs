@@ -202,9 +202,37 @@ impl Default for Processes {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Upstream `[WebServer]` keys and defaults, plus `[Developer] EnableWebServer` as `enabled`: off, port 7963,
+/// every allow flag off, loopback only. The password is not kept here: it is DPAPI-encrypted in `data/webapi.key`
+/// (`webapi::password`). What each flag opens: `webapi`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct WebApi {}
+pub struct WebServer {
+    pub enabled: bool,
+    pub port: u16,
+    pub allow_get_cookie: bool,
+    pub allow_get_accounts: bool,
+    pub allow_launch_account: bool,
+    pub allow_account_editing: bool,
+    pub every_request_requires_password: bool,
+    /// Listen on every interface (`0.0.0.0`) instead of `127.0.0.1`; other machines then need the password.
+    pub allow_external_connections: bool,
+}
+
+impl Default for WebServer {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            port: 7963,
+            allow_get_cookie: false,
+            allow_get_accounts: false,
+            allow_launch_account: false,
+            allow_account_editing: false,
+            every_request_requires_password: false,
+            allow_external_connections: false,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -223,7 +251,7 @@ pub struct Settings {
     pub accounts: Accounts,
     pub watcher: Watcher,
     pub processes: Processes,
-    pub webapi: WebApi,
+    pub webserver: WebServer,
     pub nexus: Nexus,
 }
 
@@ -240,7 +268,7 @@ impl Default for Settings {
             accounts: Accounts::default(),
             watcher: Watcher::default(),
             processes: Processes::default(),
-            webapi: WebApi::default(),
+            webserver: WebServer::default(),
             nexus: Nexus::default(),
         }
     }
@@ -390,6 +418,8 @@ mod tests {
         );
         assert_eq!(s.processes.tick_ms, 1000);
         assert!(s.accounts.show_presence);
+        assert_eq!(s.webserver.port, 7963);
+        assert!(!s.webserver.enabled && !s.webserver.allow_external_connections);
         let _ = fs::remove_dir_all(dir);
     }
 }

@@ -201,6 +201,28 @@ async fn region_reads_join_script_geolocates_and_caches_by_job() {
 }
 
 #[tokio::test]
+async fn set_server_says_success_or_passes_roblox_reason() {
+    let (server, client) = setup().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/join-game-instance"))
+        .and(body_partial_json(json!({ "placeId": 1, "gameId": JOB })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "status": 2, "joinScriptUrl": "https://x" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/join-game-instance"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "status": 6, "joinScriptUrl": null })))
+        .mount(&server)
+        .await;
+    assert_eq!(client.set_server(COOKIE, 1, JOB).await.unwrap(), "Success");
+    let full = client.set_server(COOKIE, 2, JOB).await.unwrap();
+    assert_eq!(
+        full, r#"{"joinScriptUrl":null,"status":6}"#,
+        "upstream returned the answer itself"
+    );
+}
+
+#[tokio::test]
 async fn region_errors_are_clean_and_never_hold_the_cookie() {
     let (server, client) = setup().await;
     Mock::given(method("POST"))

@@ -62,6 +62,37 @@ async fn unauthorized_is_cookie_invalid_and_never_leaks_the_cookie() {
 }
 
 #[tokio::test]
+async fn session_check_reads_the_csrf_token_and_never_sends_one() {
+    let (server, client) = setup().await;
+    // A request carrying a token would get a launch ticket; this mock fails the test if one is sent.
+    Mock::given(header("x-csrf-token", "tok9"))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(0)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/authentication-ticket/"))
+        .and(header("cookie", format!(".ROBLOSECURITY={COOKIE}").as_str()))
+        .respond_with(ResponseTemplate::new(403).insert_header("x-csrf-token", "tok9"))
+        .expect(2)
+        .mount(&server)
+        .await;
+    assert_eq!(client.csrf_token(COOKIE).await.unwrap(), "tok9");
+    assert_eq!(client.cached_csrf(COOKIE).as_deref(), Some("tok9"));
+    assert_eq!(
+        client.csrf_token(COOKIE).await.unwrap(),
+        "tok9",
+        "the cached token is not sent"
+    );
+    assert_eq!(client.cached_csrf("other"), None);
+    Mock::given(path("/v1/authentication-ticket/"))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&server)
+        .await;
+    assert_eq!(client.csrf_token("dead").await.unwrap_err(), RobloxError::CookieInvalid);
+}
+
+#[tokio::test]
 async fn csrf_token_is_fetched_once_retried_and_cached() {
     let (server, client) = setup().await;
     // Registered first, so it wins whenever the token is present.

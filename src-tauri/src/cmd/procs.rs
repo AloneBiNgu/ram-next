@@ -150,6 +150,12 @@ impl ProcsState {
             t.unpark();
         }
     }
+
+    /// The main window (and with it the Processes page) is gone: stop ticks now, not on the next pass.
+    pub fn window_gone(&self) {
+        self.visible.store(false, Ordering::SeqCst);
+        self.wake();
+    }
 }
 
 /// The store as the loop needs it: tracker id → account, and the accounts' rules and remembered positions.
@@ -181,19 +187,15 @@ fn account_view(app: &AppHandle) -> AccountView {
         .unwrap_or_default() // locked store: clients show unmapped, no rules
 }
 
-/// One scan with everything that hangs off it (`procs::plan`): rules, window positions, watcher. Returns the list.
-fn step(app: &AppHandle, st: &ProcsState, w: &Watcher, v: &AccountView) -> Vec<ClientInfo> {
+/// One scan with everything that hangs off it (`procs::plan`): rules, window positions, watcher. Returns the list,
+/// or why the process list cannot be read.
+fn step(app: &AppHandle, st: &ProcsState, w: &Watcher, v: &AccountView) -> AppResult<Vec<ClientInfo>> {
     let mut g = st.lock();
-    if g.scanner.is_none() {
-        match Scanner::new(st.exe.clone()) {
-            Ok(s) => g.scanner = Some(s),
-            Err(e) => {
-                eprintln!("procs: cannot read processes ({})", e.code);
-                return Vec::new();
-            }
-        }
-    }
-    let clients = g.scanner.as_mut().map(|s| s.scan(&v.by_btid)).unwrap_or_default();
+    let scanner = match g.scanner.take() {
+        Some(s) => s,
+        None => Scanner::new(st.exe.clone())?,
+    };
+    let clients = g.scanner.insert(scanner).scan(&v.by_btid);
     let now = now();
     g.tracked.retain(|pid, _| clients.iter().any(|c| c.pid == *pid));
     let since = if w.enabled { *g.since.get_or_insert(now) } else { 0 };
@@ -284,7 +286,7 @@ fn step(app: &AppHandle, st: &ProcsState, w: &Watcher, v: &AccountView) -> Vec<C
             Ok(())
         });
     }
-    clients
+    Ok(clients)
 }
 
 fn run_loop(app: &AppHandle) {
@@ -312,7 +314,10 @@ fn run_loop(app: &AppHandle) {
             std::thread::park_timeout(IDLE_CHECK);
             continue;
         }
-        let clients = step(app, &st, &w, &v);
+        let clients = step(app, &st, &w, &v).unwrap_or_else(|e| {
+            eprintln!("procs: cannot read processes ({})", e.code);
+            Vec::new()
+        });
         if visible || w.enabled {
             let _ = app.emit(TICK, &clients);
         }
@@ -349,7 +354,7 @@ pub async fn procs_list(app: AppHandle) -> AppResult<Vec<ClientInfo>> {
     blocking(move || {
         let v = account_view(&app);
         let w = app.state::<AppState>().settings().watcher.clone();
-        Ok(step(&app, &app.state::<ProcsState>(), &w, &v))
+        step(&app, &app.state::<ProcsState>(), &w, &v)
     })
     .await
 }
@@ -415,9 +420,7 @@ pub fn procs_rules_set(
     ids: Vec<u64>,
     rules: Rules,
 ) -> AppResult<()> {
-    if rules.max_fps == Some(0) || rules.affinity == Some(0) {
-        return Err(AppError::new("rules_invalid", "FPS and CPU set must be above 0"));
-    }
+    rules.validate()?;
     accounts.edit(&app, |s| {
         for id in &ids {
             if let Some(a) = s.get_mut(*id) {
@@ -426,9 +429,7 @@ pub fn procs_rules_set(
         }
         Ok(())
     })?;
-    for t in state.lock().tracked.values_mut() {
-        t.rules_changed();
-    }
+    plan::rules_changed(state.lock().tracked.values_mut(), &ids);
     state.wake();
     Ok(())
 }

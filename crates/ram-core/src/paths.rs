@@ -39,6 +39,11 @@ pub fn favorites_path() -> PathBuf {
     data_dir().join("favorites.json")
 }
 
+/// The Web API password, DPAPI-encrypted (`webapi::password`).
+pub fn webapi_password_path() -> PathBuf {
+    data_dir().join("webapi.key")
+}
+
 /// `%LOCALAPPDATA%`, where Roblox and the bootstrappers install and log.
 pub fn local_app_data() -> AppResult<PathBuf> {
     std::env::var_os("LOCALAPPDATA")

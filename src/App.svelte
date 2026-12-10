@@ -21,6 +21,7 @@
   import { swatch } from "./features/accounts/format";
   import { refreshPresence } from "./features/accounts/presence.svelte";
   import { procs, setWatcher } from "./features/dashboard/procs.svelte";
+  import { webapi } from "./features/settings/webapi.svelte";
   import { gb } from "./features/dashboard/format";
   import { showError } from "./lib/toast.svelte";
 
@@ -197,7 +198,9 @@
     <span>{t("status.clients", { n: procs.summary.clients })}</span><span class="sep">•</span>
     <span>{t("status.ram", { gb: gb(procs.summary.ramBytes, 1) })}</span><span class="sep">•</span>
     <span>{t("status.nexusOff")}</span><span class="sep">•</span>
-    <span>{t("status.webapiOff")}</span>
+    <span>
+      {#if webapi.status.listening}{t("status.webapiOn", { port: settings.webserver.port })}{:else if settings.webserver.enabled}{t("status.webapiError")}{:else}{t("status.webapiOff")}{/if}
+    </span>
     <span class="keys">
       <Kbd size="sm" keys={["Ctrl", "K"]} /> {t("status.commands")}<span class="sep">·</span>
       <Kbd size="sm" keys={["Ctrl", "J"]} /> {t("status.join")}

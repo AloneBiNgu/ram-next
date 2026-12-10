@@ -85,7 +85,7 @@ pub(crate) fn is_guid(s: &str) -> bool {
 }
 
 /// Percent-decoding; bytes that do not form valid UTF-8 become U+FFFD.
-fn decode(s: &str) -> String {
+pub(crate) fn decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
