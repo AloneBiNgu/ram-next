@@ -19,6 +19,14 @@ export type LaunchSettings = {
   locale: string;
 };
 
+/** Mirrors `ram_core::settings::Servers`. */
+export type ServerSettings = {
+  region_format: string;
+  ip_api_url: string;
+  finder_pages: number;
+  small_server_max: number;
+};
+
 /** Mirrors `ram_core::settings::Settings`. */
 export type Settings = {
   language: "vi" | "en";
@@ -27,6 +35,7 @@ export type Settings = {
   streamer_mode: boolean;
   general: { save_passwords: boolean; dev_mode: boolean };
   launch: LaunchSettings;
+  servers: ServerSettings;
   watcher: Record<string, never>;
   webapi: Record<string, never>;
   nexus: Record<string, never>;
@@ -52,6 +61,7 @@ const DEFAULTS: Settings = {
     max_recent: 8,
     locale: "en_us",
   },
+  servers: { region_format: "<city>, <countryCode>", ip_api_url: "http://ip-api.com/json/<ip>", finder_pages: 5, small_server_max: 5 },
   watcher: {},
   webapi: {},
   nexus: {},

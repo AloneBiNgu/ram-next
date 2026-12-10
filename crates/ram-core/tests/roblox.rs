@@ -114,6 +114,21 @@ async fn rate_limit_carries_retry_after() {
 }
 
 #[tokio::test]
+async fn rate_limit_waits_for_the_window_reset_when_later() {
+    let (server, client) = setup().await;
+    Mock::given(path("/v1/user/currency"))
+        .respond_with(
+            ResponseTemplate::new(429)
+                .insert_header("retry-after", "5")
+                .insert_header("x-ratelimit-reset", "56"),
+        )
+        .mount(&server)
+        .await;
+    let err = client.robux(COOKIE).await.unwrap_err();
+    assert_eq!(err, RobloxError::RateLimited { retry_after: Some(56) });
+}
+
+#[tokio::test]
 async fn robux_parses() {
     let (server, client) = setup().await;
     Mock::given(path("/v1/user/currency"))

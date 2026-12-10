@@ -5,7 +5,6 @@ pub mod client_settings;
 pub mod games;
 pub mod multi;
 pub mod procs;
-mod servers;
 mod ticket;
 pub mod uri;
 pub mod vip;

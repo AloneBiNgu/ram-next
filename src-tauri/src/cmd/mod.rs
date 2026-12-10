@@ -4,6 +4,7 @@ pub mod accounts;
 pub mod launch;
 pub mod login;
 pub mod roblox;
+pub mod servers;
 mod settings;
 mod shell;
 
@@ -40,5 +41,14 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         launch::games_favorites,
         launch::games_favorite_add,
         launch::games_favorite_remove,
+        servers::servers_list,
+        servers::servers_small,
+        servers::servers_find,
+        servers::servers_cancel,
+        servers::servers_region,
+        servers::games_search,
+        servers::games_universe,
+        servers::outfits_list,
+        servers::outfits_wear,
     ]
 }

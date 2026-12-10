@@ -1,6 +1,7 @@
 //! Joining games: the per-account launch queue, recent/favourite games, saved targets, multi-instance.
 
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -30,7 +31,7 @@ use tokio::{task::JoinSet, time::sleep};
 
 use super::{
     accounts::{AccountsState, blocking, flush_async},
-    roblox::{RobloxState, data_url},
+    roblox::{RobloxState, data_urls},
 };
 use crate::state::AppState;
 
@@ -389,7 +390,9 @@ pub async fn games_info(roblox: State<'_, RobloxState>, place_id: u64) -> AppRes
     let client = roblox.0.clone();
     let name = client.place_name(place_id).await?;
     let icon = match client.place_icon(place_id).await {
-        Ok(Some(url)) => client.download(&url).await.ok().map(|b| data_url(&b)),
+        Ok(Some(url)) => data_urls(&client, HashMap::from([(place_id, url)]))
+            .await
+            .remove(&place_id),
         _ => None,
     };
     Ok(GameInfo { place_id, name, icon })

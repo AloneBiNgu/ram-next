@@ -56,7 +56,7 @@ pub struct RefreshReport {
 }
 
 /// Runs `f` over `items`, `CONCURRENCY` at a time, each start `spacing` after the previous; results in input order.
-async fn limited<T, R, Fut>(items: Vec<T>, spacing: Duration, f: impl Fn(T) -> Fut) -> Vec<R>
+pub(crate) async fn limited<T, R, Fut>(items: Vec<T>, spacing: Duration, f: impl Fn(T) -> Fut) -> Vec<R>
 where
     R: Send + 'static,
     Fut: Future<Output = R> + Send + 'static,
@@ -221,6 +221,35 @@ pub(crate) fn data_url(png: &[u8]) -> String {
     format!("data:image/png;base64,{}", STANDARD.encode(png))
 }
 
+/// Downloads thumbnail PNGs, `CONCURRENCY` at a time; failed downloads are logged and left out.
+pub(crate) async fn downloads(client: &Arc<Client>, urls: HashMap<u64, String>) -> Vec<(u64, Vec<u8>)> {
+    limited(
+        urls.into_iter().collect(),
+        Duration::ZERO,
+        |(id, url): (u64, String)| {
+            let client = client.clone();
+            async move { (id, client.download(&url).await) }
+        },
+    )
+    .await
+    .into_iter()
+    .filter_map(|(id, r)| {
+        r.inspect_err(|e| eprintln!("thumbnail {id}: {e}"))
+            .ok()
+            .map(|png| (id, png))
+    })
+    .collect()
+}
+
+/// Thumbnail URLs → data URLs (the CSP allows no remote images). Failed downloads are left out: images are decoration.
+pub(crate) async fn data_urls(client: &Arc<Client>, urls: HashMap<u64, String>) -> HashMap<u64, String> {
+    downloads(client, urls)
+        .await
+        .into_iter()
+        .map(|(id, png)| (id, data_url(&png)))
+        .collect()
+}
+
 fn headshot_file(id: u64) -> std::path::PathBuf {
     paths::headshot_dir().join(format!("{id}.png"))
 }
@@ -253,17 +282,7 @@ pub async fn accounts_headshots(roblox: State<'_, RobloxState>, ids: Vec<u64>) -
     }
     let client = roblox.0.clone();
     let got = match client.headshots(&stale).await {
-        Ok(urls) => {
-            limited(
-                urls.into_iter().collect(),
-                Duration::ZERO,
-                |(id, url): (u64, String)| {
-                    let client = client.clone();
-                    async move { (id, client.download(&url).await) }
-                },
-            )
-            .await
-        }
+        Ok(urls) => downloads(&client, urls).await,
         Err(e) => {
             eprintln!("headshots: {e}");
             Vec::new()
@@ -273,16 +292,11 @@ pub async fn accounts_headshots(roblox: State<'_, RobloxState>, ids: Vec<u64>) -
     let fetched = blocking(move || {
         let mut out = HashMap::new();
         fs::create_dir_all(paths::headshot_dir())?;
-        for (id, r) in got {
-            match r {
-                Ok(png) => {
-                    if let Err(e) = fs::write(headshot_file(id), &png) {
-                        eprintln!("headshot cache {id}: {e}");
-                    }
-                    out.insert(id, data_url(&png));
-                }
-                Err(e) => eprintln!("headshot {id}: {e}"),
+        for (id, png) in got {
+            if let Err(e) = fs::write(headshot_file(id), &png) {
+                eprintln!("headshot cache {id}: {e}");
             }
+            out.insert(id, data_url(&png));
         }
         for id in stale {
             if !out.contains_key(&id)

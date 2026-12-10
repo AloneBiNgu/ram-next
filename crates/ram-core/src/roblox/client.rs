@@ -28,6 +28,10 @@ pub struct Urls {
     pub apis: String,
     pub auth: String,
     pub games: String,
+    pub gamejoin: String,
+    pub develop: String,
+    pub avatar: String,
+    pub presence: String,
 }
 
 impl Default for Urls {
@@ -39,6 +43,10 @@ impl Default for Urls {
             apis: "https://apis.roblox.com".into(),
             auth: "https://auth.roblox.com".into(),
             games: "https://games.roblox.com".into(),
+            gamejoin: "https://gamejoin.roblox.com".into(),
+            develop: "https://develop.roblox.com".into(),
+            avatar: "https://avatar.roblox.com".into(),
+            presence: "https://presence.roblox.com".into(),
         }
     }
 }
@@ -53,7 +61,11 @@ impl Urls {
             thumbnails: b.clone(),
             apis: b.clone(),
             auth: b.clone(),
-            games: b,
+            games: b.clone(),
+            gamejoin: b.clone(),
+            develop: b.clone(),
+            avatar: b.clone(),
+            presence: b,
         }
     }
 }
@@ -215,15 +227,19 @@ impl Client {
     }
 }
 
+/// Seconds in a numeric header.
+fn secs(res: &Response, name: impl reqwest::header::AsHeaderName) -> Option<u64> {
+    res.headers().get(name)?.to_str().ok()?.trim().parse().ok()
+}
+
 fn check(res: Response) -> Result<Response, RobloxError> {
     match res.status() {
         s if s.is_success() => Ok(res),
         StatusCode::UNAUTHORIZED => Err(RobloxError::CookieInvalid),
+        // Roblox sends `retry-after: 5` even when the window (`x-ratelimit-reset`) has a minute left
+        // (servers list, checked live 2026-12-11: `x-ratelimit-limit: 3;w=60`): wait for the later one.
         StatusCode::TOO_MANY_REQUESTS => Err(RobloxError::RateLimited {
-            retry_after: res
-                .headers()
-                .get(RETRY_AFTER)
-                .and_then(|v| v.to_str().ok()?.trim().parse().ok()),
+            retry_after: secs(&res, RETRY_AFTER).max(secs(&res, "x-ratelimit-reset")),
         }),
         s => Err(RobloxError::Roblox { status: s.as_u16() }),
     }

@@ -65,11 +65,17 @@ impl Client {
     /// 150x150 PNG headshot URLs by user id, in batches of 100; ids still rendering are left out. No cookie needed.
     /// Docs: https://thumbnails.roblox.com/docs/json/v1 (`GET /v1/users/avatar-headshot` → `{data: [{targetId, state, imageUrl}]}`).
     pub async fn headshots(&self, ids: &[u64]) -> Result<HashMap<u64, String>, RobloxError> {
+        self.thumbnails("v1/users/avatar-headshot", "userIds", ids).await
+    }
+
+    /// 150x150 PNG URLs from a thumbnails list endpoint (`path` + `?{param}=1,2,…`), batches of 100; still-rendering ids
+    /// are left out. Also `v1/games/icons?universeIds=` and `v1/users/outfits?userOutfitIds=` (both checked live 2026-12-11).
+    pub async fn thumbnails(&self, path: &str, param: &str, ids: &[u64]) -> Result<HashMap<u64, String>, RobloxError> {
         let mut out = HashMap::with_capacity(ids.len());
         for chunk in ids.chunks(HEADSHOT_BATCH) {
             let csv = chunk.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
             let url = format!(
-                "{}/v1/users/avatar-headshot?userIds={csv}&size=150x150&format=Png&isCircular=false",
+                "{}/{path}?{param}={csv}&size=150x150&format=Png&isCircular=false",
                 self.urls.thumbnails
             );
             let page: Data<Thumb> = self.json(None, Method::GET, &url, None).await?;

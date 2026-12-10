@@ -18,6 +18,7 @@ serde_json.workspace = true
 sha2 = "0.11"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 thiserror.workspace = true
+tokio = { version = "1", default-features = false, features = ["time"] }
 toml.workspace = true
 windows = { version = "0.62", features = [
     "Win32_Foundation",

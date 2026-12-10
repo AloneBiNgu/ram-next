@@ -36,6 +36,7 @@ fn main() {
         .manage(cmd::accounts::AccountsState::load(paths::store_path()))
         .manage(cmd::roblox::RobloxState::new())
         .manage(cmd::launch::LaunchState::default())
+        .manage(cmd::servers::ServersState::default())
         .invoke_handler(cmd::handler())
         .setup(|app| {
             cmd::login::sweep();

@@ -85,6 +85,32 @@ impl Default for Launch {
     }
 }
 
+/// Servers page (upstream `[General] ServerRegionFormat`, `IPApiLink`; the last two are new).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Servers {
+    /// `<key>` = any IP lookup field (`city`, `countryCode`, `regionName`, `address`…).
+    pub region_format: String,
+    /// IP lookup URL; `<ip>` is replaced by the server address. ip-api's free tier allows about 45 lookups a minute.
+    pub ip_api_url: String,
+    /// Server pages (100 servers each) Player finder and Small servers read. Roblox allows 3 pages a minute
+    /// signed out, so 5 pages take up to about a minute.
+    pub finder_pages: u32,
+    /// A "small" server has at most this many players.
+    pub small_server_max: u32,
+}
+
+impl Default for Servers {
+    fn default() -> Self {
+        Self {
+            region_format: "<city>, <countryCode>".into(),
+            ip_api_url: "http://ip-api.com/json/<ip>".into(),
+            finder_pages: 5,
+            small_server_max: 5,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Watcher {}
@@ -106,6 +132,7 @@ pub struct Settings {
     pub streamer_mode: bool,
     pub general: General,
     pub launch: Launch,
+    pub servers: Servers,
     pub watcher: Watcher,
     pub webapi: WebApi,
     pub nexus: Nexus,
@@ -120,6 +147,7 @@ impl Default for Settings {
             streamer_mode: false,
             general: General::default(),
             launch: Launch::default(),
+            servers: Servers::default(),
             watcher: Watcher::default(),
             webapi: WebApi::default(),
             nexus: Nexus::default(),
@@ -208,6 +236,15 @@ mod tests {
         );
         assert!(s.launch.auto_close_last && !s.launch.multi_instance && !s.launch.unlock_fps);
         assert_eq!(s.launch.locale, "en_us");
+        assert_eq!(
+            s.servers,
+            Servers::default(),
+            "a file without [servers] gets its defaults"
+        );
+        assert_eq!(
+            s.servers.region_format, "<city>, <countryCode>",
+            "upstream ServerRegionFormat"
+        );
         let _ = fs::remove_dir_all(dir);
     }
 
