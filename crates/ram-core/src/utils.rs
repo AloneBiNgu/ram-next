@@ -18,7 +18,7 @@ use crate::{
     AppError, AppResult,
     account::Secret,
     roblox::{Client, RobloxError, network, retry_after},
-    servers::nap,
+    run::{Patience, nap, patient},
 };
 
 /// Pause between two unblocks. Upstream retried a failed unblock after 20 s; the devforum mass-unblock script
@@ -187,7 +187,6 @@ fn check_pin(pin: &str) -> AppResult<()> {
 
 impl Client {
     /// Sends with the cookie (and the BrowserTrackerID cookie when given); a refused answer becomes an app error.
-    #[allow(clippy::too_many_arguments)]
     async fn call(
         &self,
         cookie: &str,
@@ -408,28 +407,30 @@ impl Client {
     ) -> AppResult<UnblockReport> {
         let ids = self.blocked_users(cookie, tracker).await?;
         let mut report = UnblockReport::default();
-        let mut waits = 0;
+        let mut waits = Patience::new(RATE_WAITS, RATE_WAIT_CAP_S);
         for (i, id) in ids.into_iter().enumerate() {
             if i > 0 {
                 nap(gap, cancel).await?;
             }
-            loop {
-                let url = self.block_url(id, false);
+            let url = self.block_url(id, false);
+            let sent = patient(&mut waits, cancel, || async {
                 let res = self
                     .send_raw(Some(cookie), Some(tracker), Method::POST, &url, None, None)
                     .await?;
                 match res.status() {
-                    s if s.is_success() => report.unblocked += 1,
-                    StatusCode::UNAUTHORIZED => return Err(RobloxError::CookieInvalid.into()),
-                    StatusCode::TOO_MANY_REQUESTS if waits < RATE_WAITS => {
-                        waits += 1;
-                        let s = retry_after(&res).unwrap_or(5).min(RATE_WAIT_CAP_S);
-                        nap(Duration::from_secs(s), cancel).await?;
-                        continue;
-                    }
-                    _ => report.failed.push(id),
+                    StatusCode::TOO_MANY_REQUESTS => Err(RobloxError::RateLimited {
+                        retry_after: retry_after(&res),
+                    }),
+                    _ => Ok(res),
                 }
-                break;
+            })
+            .await?;
+            match sent {
+                Ok(res) if res.status().is_success() => report.unblocked += 1,
+                Ok(res) if res.status() == StatusCode::UNAUTHORIZED => return Err(RobloxError::CookieInvalid.into()),
+                // Still rate limited after every wait, or refused: listed and skipped.
+                Ok(_) | Err(RobloxError::RateLimited { .. }) => report.failed.push(id),
+                Err(e) => return Err(e.into()),
             }
         }
         Ok(report)

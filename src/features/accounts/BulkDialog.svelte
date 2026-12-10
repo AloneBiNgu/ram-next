@@ -4,7 +4,8 @@
   import Button from "../../lib/ui/Button.svelte";
   import Dialog from "../../lib/ui/Dialog.svelte";
   import Checkbox from "../../lib/ui/table/Checkbox.svelte";
-  import { bulk, cancelRun, errorText, runBulk, type Check } from "./utils.svelte";
+  import { bulk, cancelRun, runBulk, type Check } from "./utils.svelte";
+  import { errorText } from "../../lib/errors";
 
   /** Read-only checks over the selected accounts; results land in the table's columns. */
   let { open = $bindable(), ids }: { open: boolean; ids: number[] } = $props();
@@ -32,7 +33,7 @@
       const invalid = runIds.filter((id) => bulk.rows.get(id)?.cookie === false).length;
       note = { ok: true, text: t(cancelled ? "bulk.cancelled" : "bulk.done", { n: bulk.done, total: runIds.length, invalid }) };
     } catch (err) {
-      note = { ok: false, text: errorText(err) };
+      note = { ok: false, text: errorText(err, "utils") };
     }
   }
 </script>
@@ -102,8 +103,5 @@
   }
   progress::-webkit-progress-value {
     background: var(--clay);
-  }
-  .ok {
-    color: var(--ok);
   }
 </style>

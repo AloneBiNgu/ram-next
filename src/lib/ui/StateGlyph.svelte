@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type AccountState = "playing" | "idle" | "launching" | "expired";
+  export type AccountState = "playing" | "idle" | "launching" | "expired" | "online" | "studio";
 </script>
 
 <script lang="ts">
@@ -16,6 +16,12 @@
   {:else if state === "launching"}
     <circle cx="7" cy="7" r="5.9" fill="none" stroke="var(--info)" stroke-width="1.6" />
     <path class="spin" d="M7 3.7a3.3 3.3 0 0 1 0 6.6z" fill="var(--info)" />
+  {:else if state === "online"}
+    <circle cx="7" cy="7" r="5.9" fill="none" stroke="var(--info)" stroke-width="1.6" />
+    <circle cx="7" cy="7" r="2.2" fill="var(--info)" />
+  {:else if state === "studio"}
+    <circle cx="7" cy="7" r="5.9" fill="none" stroke="var(--info)" stroke-width="1.6" />
+    <rect x="4.6" y="4.6" width="4.8" height="4.8" rx="1" fill="var(--info)" />
   {:else}
     <circle cx="7" cy="7" r="6.7" fill="var(--crit)" />
     <path d="M7 3.9v3.7" stroke="var(--card)" stroke-width="1.7" stroke-linecap="round" />

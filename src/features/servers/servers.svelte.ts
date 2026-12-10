@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { t, isKey } from "../../lib/i18n/index.svelte";
+import { t } from "../../lib/i18n/index.svelte";
+import { errorText } from "../../lib/errors";
 import { nav } from "../../lib/nav.svelte";
 import { registerCommands } from "../../lib/commands.svelte";
 import { showError, showInfo } from "../../lib/toast.svelte";
@@ -36,11 +37,7 @@ class ServersUi {
 export const ui = new ServersUi();
 
 /** Error text in the UI language: `servers.err.*`, then the launch codes shared with joining, then Roblox's message. */
-export function serverError(e: unknown): string {
-  const err = e as AppError;
-  for (const key of [`servers.err.${err?.code}`, `launch.err.${err?.code}`]) if (isKey(key)) return t(key);
-  return err?.message ?? String(e);
-}
+export const serverError = (e: unknown) => errorText(e, "servers", "launch");
 
 /** Calls a backend command; throws the backend error. In a plain browser it throws `offline`. */
 export function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {

@@ -8,14 +8,9 @@
 
 use std::sync::atomic::AtomicBool;
 
-use reqwest::Method;
-use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde::Serialize;
 
-use crate::{AppResult, roblox::Client, servers::Server};
-
-/// Presence type 2 = InGame (0 offline, 1 website, 3 Studio).
-const IN_GAME: u8 = 2;
+use crate::{AppResult, presence::IN_GAME, roblox::Client, servers::Server};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "status", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -30,20 +25,6 @@ pub enum Found {
     Hidden,
     /// Offline, on the website or in Studio.
     NotInGame,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Presences {
-    user_presences: Vec<Presence>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Presence {
-    user_presence_type: u8,
-    place_id: Option<u64>,
-    game_id: Option<String>,
 }
 
 impl Client {
@@ -62,10 +43,7 @@ impl Client {
             Ok(id) => id,
             Err(_) => self.user_id_by_name(user).await?,
         };
-        let url = format!("{}/v1/presence/users", self.urls.presence);
-        let body = json!({ "userIds": [id] });
-        let reply: Presences = self.json(Some(cookie), Method::POST, &url, Some(&body)).await?;
-        let Some(p) = reply.user_presences.into_iter().next() else {
+        let Some(p) = self.presences(Some(cookie), &[id]).await?.into_iter().next() else {
             return Ok(Found::NotInGame);
         };
         if p.user_presence_type != IN_GAME {

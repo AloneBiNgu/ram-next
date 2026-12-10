@@ -1,10 +1,7 @@
 //! Account utilities (one account), bulk checks (many accounts) and the automatic cookie refresh timer.
 //! A new `.ROBLOSECURITY` from Roblox always goes back through the account store; logs carry account ids only.
 
-use std::{
-    sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
-};
+use std::time::Duration;
 
 use chrono::Utc;
 use ram_core::{
@@ -13,7 +10,7 @@ use ram_core::{
     bulk::{BulkReport, Check, CheckResult, CheckValue, Target},
     launch::btid,
     refresh,
-    servers::cancelled,
+    run::{OneRun, RunGuard, cancelled},
     utils::{Email, JoinPrivacy, NamedUser, PinStatus, UNBLOCK_GAP, UnblockReport},
 };
 use serde::{Deserialize, Serialize};
@@ -32,28 +29,13 @@ const PROGRESS: &str = "utils://progress";
 const REFRESH_EVERY: Duration = Duration::from_secs(5 * 60);
 const REFRESH_GAP: Duration = Duration::from_secs(5);
 
-/// One long run (bulk check or unblock everyone) at a time; `cancel` stops it.
+/// One long run (bulk check or unblock everyone) at a time; `utils_cancel` stops it.
 #[derive(Default)]
-pub struct UtilsState {
-    busy: AtomicBool,
-    cancel: AtomicBool,
-}
-
-struct Run<'a>(&'a UtilsState);
+pub struct UtilsState(OneRun);
 
 impl UtilsState {
-    fn begin(&self) -> AppResult<Run<'_>> {
-        if self.busy.swap(true, Ordering::SeqCst) {
-            return Err(AppError::new("utils_busy", "a bulk run is already going"));
-        }
-        self.cancel.store(false, Ordering::SeqCst);
-        Ok(Run(self))
-    }
-}
-
-impl Drop for Run<'_> {
-    fn drop(&mut self) {
-        self.0.busy.store(false, Ordering::SeqCst);
+    fn begin(&self) -> AppResult<RunGuard<'_>> {
+        self.0.begin("utils_busy", "a bulk run is already going")
     }
 }
 
@@ -241,26 +223,33 @@ pub async fn utils_set_display_name(
     })
 }
 
-/// The account's blocked users with names.
+/// The account's blocked users. Names come from a second call; when it fails the ids still show, unnamed, and
+/// `names_error` says why.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Blocked {
+    users: Vec<NamedUser>,
+    names_error: Option<AppError>,
+}
+
 #[tauri::command]
-pub async fn utils_blocked(
-    app: AppHandle,
-    roblox: State<'_, RobloxState>,
-    account_id: u64,
-) -> AppResult<Vec<NamedUser>> {
+pub async fn utils_blocked(app: AppHandle, roblox: State<'_, RobloxState>, account_id: u64) -> AppResult<Blocked> {
     let (cookie, tracker) = session(&app, account_id)?;
     let ids = roblox.0.blocked_users(cookie.expose(), &tracker).await?;
-    let mut named = roblox.0.user_names(&ids).await.unwrap_or_default();
-    // Ids the users API left out (deleted accounts) still show, unnamed.
+    let (mut users, names_error) = match roblox.0.user_names(&ids).await {
+        Ok(named) => (named, None),
+        Err(e) => (Vec::new(), Some(e)),
+    };
+    // Ids the users API left out (deleted accounts, or the call failed) still show, unnamed.
     for id in ids {
-        if !named.iter().any(|u| u.id == id) {
-            named.push(NamedUser {
+        if !users.iter().any(|u| u.id == id) {
+            users.push(NamedUser {
                 id,
                 name: String::new(),
             });
         }
     }
-    Ok(named)
+    Ok(Blocked { users, names_error })
 }
 
 /// Blocks or unblocks `user` (name or id).
@@ -293,7 +282,7 @@ pub async fn utils_unblock_all(
     let _run = state.begin()?;
     roblox
         .0
-        .unblock_everyone(cookie.expose(), &tracker, UNBLOCK_GAP, &state.cancel)
+        .unblock_everyone(cookie.expose(), &tracker, UNBLOCK_GAP, &state.0.cancel)
         .await
 }
 
@@ -350,7 +339,7 @@ pub async fn utils_join_group(
 /// Stops a running bulk check or unblock-everyone before its next call.
 #[tauri::command]
 pub fn utils_cancel(state: State<'_, UtilsState>) -> AppResult<()> {
-    state.cancel.store(true, Ordering::SeqCst);
+    state.0.stop();
     Ok(())
 }
 
@@ -390,7 +379,7 @@ pub async fn bulk_check(
     let _run = state.begin()?;
     let report = roblox
         .0
-        .check_accounts(&targets, &checks, spacing, &state.cancel, |done, total, results| {
+        .check_accounts(&targets, &checks, spacing, &state.0.cancel, |done, total, results| {
             let _ = app.emit(PROGRESS, Progress { done, total, results });
         })
         .await;

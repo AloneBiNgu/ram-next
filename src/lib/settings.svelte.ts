@@ -31,6 +31,25 @@ export type ServerSettings = {
 export type AccountSettings = {
   auto_cookie_refresh: boolean;
   bulk_spacing_ms: number;
+  show_presence: boolean;
+  presence_update_rate: number;
+};
+
+/** Mirrors `ram_core::settings::Watcher` (upstream `[Watcher]` keys). */
+export type WatcherSettings = {
+  enabled: boolean;
+  exit_on_beta: boolean;
+  exit_if_no_connection: boolean;
+  no_connection_timeout: number;
+  save_window_positions: boolean;
+  verify_data_model: boolean;
+  ignore_existing_processes: boolean;
+  close_rbx_window_title: boolean;
+  expected_window_title: string;
+  close_rbx_memory: boolean;
+  memory_low_value: number;
+  scan_interval: number;
+  read_interval: number;
 };
 
 /** Mirrors `ram_core::settings::Settings`. */
@@ -43,7 +62,8 @@ export type Settings = {
   launch: LaunchSettings;
   servers: ServerSettings;
   accounts: AccountSettings;
-  watcher: Record<string, never>;
+  watcher: WatcherSettings;
+  processes: { tick_ms: number };
   webapi: Record<string, never>;
   nexus: Record<string, never>;
 };
@@ -69,8 +89,23 @@ const DEFAULTS: Settings = {
     locale: "en_us",
   },
   servers: { region_format: "<city>, <countryCode>", ip_api_url: "http://ip-api.com/json/<ip>", finder_pages: 5, small_server_max: 5 },
-  accounts: { auto_cookie_refresh: true, bulk_spacing_ms: 1000 },
-  watcher: {},
+  accounts: { auto_cookie_refresh: true, bulk_spacing_ms: 1000, show_presence: true, presence_update_rate: 120 },
+  watcher: {
+    enabled: false,
+    exit_on_beta: false,
+    exit_if_no_connection: false,
+    no_connection_timeout: 60,
+    save_window_positions: false,
+    verify_data_model: true,
+    ignore_existing_processes: true,
+    close_rbx_window_title: false,
+    expected_window_title: "Roblox",
+    close_rbx_memory: false,
+    memory_low_value: 200,
+    scan_interval: 6,
+    read_interval: 250,
+  },
+  processes: { tick_ms: 1000 },
   webapi: {},
   nexus: {},
 };

@@ -61,7 +61,7 @@
     {/if}
   </div>
 </SettingRow>
-{#if done}<p class="ok" role="status">{done}</p>{/if}
+{#if done}<p class="ok done" role="status">{done}</p>{/if}
 {#if action}
   <form onsubmit={submit}>
     <p class="hint">{t(`security.hint.${action}`)}</p>
@@ -107,8 +107,7 @@
   .err {
     color: var(--crit);
   }
-  .ok {
-    color: var(--ok);
+  .done {
     padding-top: 10px;
   }
   .acts {

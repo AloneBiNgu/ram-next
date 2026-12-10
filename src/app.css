@@ -67,6 +67,10 @@ button:disabled {
 .t3 {
   color: var(--t3);
 }
+/* A finished action's message (the error line is `.err`). */
+.ok {
+  color: var(--ok);
+}
 
 /* Streamer mode: anything tagged private is masked app-wide. */
 .streamer .priv {

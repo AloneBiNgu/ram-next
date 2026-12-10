@@ -52,6 +52,8 @@
   import { ALIAS_MAX, DESCRIPTION_MAX, browserOpen, copyCookie, copyText, drag, loadHeadshots, loginOpen, refresh, remove, reorder, setGroup, update, view } from "./store.svelte";
   import { AGING_DAYS, minutesAgo, minutesSince, swatch } from "./format";
   import { showInfo } from "../../lib/toast.svelte";
+  import { settings } from "../../lib/settings.svelte";
+  import { IN_GAME, PRESENCE, presence } from "./presence.svelte";
 
   type Filter = "all" | "playing" | "idle" | "attention";
   type Col = "name" | "group" | "state" | "game" | "cpu" | "ram" | "robux" | "rap" | "last";
@@ -69,17 +71,21 @@
     ["last", "accounts.col.lastUsed"],
   ] as const;
   const NUM_COLS: Col[] = ["cpu", "ram", "robux", "rap"];
-  // shortcut: every account is idle until S6 reports live client state; "attention" = cookie marked invalid.
+  /** Roblox presence of `a` while presence is on (upstream `ShowPresence`); `undefined` = not read. */
+  const presenceOf = (a: Account) => (settings.accounts.show_presence ? presence.byId.get(a.userId) : undefined);
+  // "playing" = in game per Roblox presence; "attention" = cookie marked invalid.
   const FILTERS: Record<Filter, (a: Account) => boolean> = {
     all: () => true,
-    playing: () => false,
-    idle: () => true,
+    playing: (a) => presenceOf(a)?.userPresenceType === IN_GAME,
+    idle: (a) => a.valid && presenceOf(a)?.userPresenceType !== IN_GAME,
     attention: (a) => !a.valid,
   };
   const SORT_KEY: Partial<Record<Col, (a: Account) => string | number | null>> = {
     name: (a) => a.username,
     group: (a) => a.groupTitle,
-    state: (a) => (a.valid ? 1 : 0),
+    // Expired first, then offline < online < in game < Studio.
+    state: (a) => (a.valid ? 1 + (presenceOf(a)?.userPresenceType ?? 0) : 0),
+    game: (a) => presenceOf(a)?.lastLocation || null,
     robux: (a) => a.robux,
     rap: (a) => bulk.rows.get(a.userId)?.rap ?? null,
     last: (a) => minutesSince(a.lastUse),
@@ -134,8 +140,8 @@
   const visible = $derived(sections.flatMap((s) => (collapsed.has(s.name) ? [] : s.rows)));
   const counts = $derived({
     all: accounts.list.length,
-    playing: 0,
-    idle: accounts.list.length,
+    playing: accounts.list.filter(FILTERS.playing).length,
+    idle: accounts.list.filter(FILTERS.idle).length,
     attention: accounts.list.filter(FILTERS.attention).length,
   });
   const selectedAccounts = $derived(accounts.list.filter((a) => selected.has(a.userId)));
@@ -538,6 +544,7 @@
                 {#each s.rows as a (a.userId)}
                   {@const last = minutesSince(a.lastUse)}
                   {@const b = bulk.rows.get(a.userId)}
+                  {@const p = presenceOf(a)}
                   <Row
                     selected={selected.has(a.userId)}
                     focused={a.userId === focusedId}
@@ -581,10 +588,12 @@
                       {/if}
                     </span>
                     <span class="t3" role="gridcell">{a.groupTitle}</span>
-                    <span class="st" role="gridcell">
-                      {#if a.valid}<StateGlyph state="idle" />{t("state.idle")}{:else}<StateGlyph state="expired" />{t("state.expired")}{/if}
+                    <span class="st" role="gridcell" title={p?.lastLocation ?? undefined}>
+                      {#if !a.valid}<StateGlyph state="expired" />{t("state.expired")}
+                      {:else if p}<StateGlyph state={PRESENCE[p.userPresenceType].glyph} />{t(PRESENCE[p.userPresenceType].key)}
+                      {:else}<StateGlyph state="idle" />{t("state.idle")}{/if}
                     </span>
-                    <span class="t3" role="gridcell">—</span>
+                    <span class="t3" role="gridcell" title={p?.userPresenceType === IN_GAME ? (p.lastLocation ?? undefined) : undefined}>{p?.userPresenceType === IN_GAME && p.lastLocation ? p.lastLocation : "—"}</span>
                     <span class="num t3" role="gridcell">—</span>
                     <span class="num t3" role="gridcell">—</span>
                     <span class="num" class:t3={a.robux == null} role="gridcell">{a.robux == null ? "—" : a.robux.toLocaleString()}</span>

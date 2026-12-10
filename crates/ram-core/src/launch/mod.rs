@@ -4,7 +4,6 @@ pub mod btid;
 pub mod client_settings;
 pub mod games;
 pub mod multi;
-pub mod procs;
 mod ticket;
 pub mod uri;
 pub mod vip;

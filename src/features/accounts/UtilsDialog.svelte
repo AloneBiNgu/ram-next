@@ -9,6 +9,7 @@
   import type { Account } from "./store.svelte";
   import { browserOpen } from "./store.svelte";
   import * as u from "./utils.svelte";
+  import { errorText } from "../../lib/errors";
 
   let { open = $bindable(), account }: { open: boolean; account: Account | null } = $props();
 
@@ -81,7 +82,7 @@
     try {
       note = { section: at, ok: true, text: await run() };
     } catch (e) {
-      note = { section: at, ok: false, text: u.errorText(e) };
+      note = { section: at, ok: false, text: errorText(e, "utils") };
     } finally {
       busy = false;
     }
@@ -122,10 +123,15 @@
     });
 
   async function loadBlocked() {
+    let namesError: unknown = null;
     await perform(async () => {
-      list = await u.blocked(id);
+      const r = await u.blocked(id);
+      list = r.users;
+      namesError = r.namesError;
       return t("utils.blocked.count", { n: list.length });
     });
+    // The list still shows (unnamed); the missing names are said, not hidden.
+    if (namesError) note = { section: "blocked", ok: false, text: errorText(namesError, "utils") };
   }
 
   const doBlock = (user: string, on: boolean) =>
@@ -180,7 +186,7 @@
       {#if loading}
         <p class="t3" role="status">{t("utils.loading")}</p>
       {:else if info?.error}
-        <p class="err" role="alert">{u.errorText(info.error)}</p>
+        <p class="err" role="alert">{errorText(info.error, "utils")}</p>
       {/if}
 
       {#if section === "password"}
@@ -327,9 +333,6 @@
   }
   .hint {
     color: var(--t2);
-  }
-  .ok {
-    color: var(--ok);
   }
   .acts.left {
     justify-content: flex-start;

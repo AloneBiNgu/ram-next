@@ -9,10 +9,10 @@ use reqwest::Method;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AppError, AppResult,
+    AppError,
     account::Secret,
     roblox::{Client, RobloxError},
-    servers::nap,
+    run::{Patience, nap, patient},
 };
 
 /// 429s one run waits out before a check gives up, and the longest single wait.
@@ -73,23 +73,6 @@ struct CollectiblePage {
     next_page_cursor: Option<String>,
 }
 
-/// Runs `f`, waiting out 429s (`retry-after`, capped) while the run has waits left. `Err` only for cancel.
-async fn patient<T, Fut>(waits: &mut u32, cancel: &AtomicBool, f: impl Fn() -> Fut) -> AppResult<Result<T, RobloxError>>
-where
-    Fut: Future<Output = Result<T, RobloxError>>,
-{
-    loop {
-        match f().await {
-            Err(RobloxError::RateLimited { retry_after }) if *waits < RATE_WAITS => {
-                *waits += 1;
-                let s = retry_after.unwrap_or(5).min(RATE_WAIT_CAP_S);
-                nap(Duration::from_secs(s), cancel).await?;
-            }
-            r => return Ok(r),
-        }
-    }
-}
-
 impl Client {
     /// Limiteds the user owns and their summed recent average price (RAP), all pages of 100.
     /// Docs: inventory v1 `GET /v1/users/{userId}/assets/collectibles?limit&cursor&sortOrder` →
@@ -125,7 +108,7 @@ impl Client {
         mut progress: impl FnMut(u32, u32, &[CheckResult]),
     ) -> BulkReport {
         let mut report = BulkReport::default();
-        let mut waits = 0;
+        let mut waits = Patience::new(RATE_WAITS, RATE_WAIT_CAP_S);
         let total = targets.len() as u32;
         for (i, t) in targets.iter().enumerate() {
             if cancel.load(Ordering::SeqCst) || (i > 0 && nap(spacing, cancel).await.is_err()) {

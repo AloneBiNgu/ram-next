@@ -41,6 +41,3 @@ export const fixtureAccounts: Account[] = rows.map(([userId, username, alias, gr
   order,
   hasPassword: false,
 }));
-
-/** Shell-wide figures the status bar and nav show until S6/S7 provide live ones. */
-export const fixtureStats = { clients: 13, ramGb: 18.9, automations: 2 };

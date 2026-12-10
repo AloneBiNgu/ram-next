@@ -9,6 +9,7 @@
   import LaunchSettings from "./LaunchSettings.svelte";
   import ServerSettings from "./ServerSettings.svelte";
   import AccountSettings from "./AccountSettings.svelte";
+  import WatcherSettings from "./WatcherSettings.svelte";
 </script>
 
 <Page title={t("nav.settings")}>
@@ -51,6 +52,7 @@
     <AccountSettings />
     <LaunchSettings />
     <ServerSettings />
+    <WatcherSettings />
   </div>
 </Page>
 

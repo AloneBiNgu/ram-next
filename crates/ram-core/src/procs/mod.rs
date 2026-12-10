@@ -1,39 +1,78 @@
-//! Starting the `roblox-player:` URI and closing an account's previous client (upstream `AutoCloseLastProcess`).
-//! The full process manager is S6.
+//! Roblox client processes. A client is traced to its account by the BrowserTrackerID on its command line.
+//! - here: finding and closing an account's clients (upstream `AutoCloseLastProcess`), starting the `roblox-player:` URI;
+//! - [`scan`]: the live client list (CPU, RAM, window, state);
+//! - [`control`]: per-pid priority, affinity, window show/hide, working-set trim, close;
+//! - [`rules`]: per-account resource rules; [`window`]: window position memory;
+//! - [`watcher`]: upstream's watcher rules as a pure decision function;
+//! - [`plan`]: what one scan does to one client (rules, placement, watcher verdict), pure.
+//!
+//! Every action re-checks that the pid is still the player exe right before it acts (pids get reused).
+
+pub mod control;
+pub mod plan;
+pub mod rules;
+pub mod scan;
+pub mod watcher;
+pub mod window;
 
 use std::time::Duration;
 
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, WPARAM},
+        Foundation::{LPARAM, WPARAM},
         UI::{
             Shell::ShellExecuteW,
-            WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, PostMessageW, SW_SHOWNORMAL, WM_CLOSE},
+            WindowsAndMessaging::{PostMessageW, SW_SHOWNORMAL, WM_CLOSE},
         },
     },
-    core::{BOOL, HSTRING, w},
+    core::{HSTRING, w},
 };
 
 use crate::{AppError, AppResult};
 
 pub const PLAYER_EXE: &str = "RobloxPlayerBeta.exe";
-const CLOSE_GRACE: Duration = Duration::from_millis(500);
+pub(crate) const CLOSE_GRACE: Duration = Duration::from_millis(500);
+const BTID_KEYS: [&str; 2] = ["-b ", "browsertrackerid:"];
+
+/// The digit runs following `-b ` (upstream's match) or the URI's `browsertrackerid:` in `cmdline`.
+fn btids(cmdline: &str) -> impl Iterator<Item = String> {
+    let lower = cmdline.to_ascii_lowercase();
+    let mut out = Vec::new();
+    for key in BTID_KEYS {
+        for (i, _) in lower.match_indices(key) {
+            let rest = &lower[i + key.len()..];
+            let n = rest.bytes().take_while(u8::is_ascii_digit).count();
+            if n > 0 {
+                out.push(rest[..n].to_owned());
+            }
+        }
+    }
+    out.into_iter()
+}
 
 /// True when `cmdline` was started for `btid`: `-b <id>` (upstream's match) or the URI's `browsertrackerid:<id>`.
 pub fn has_btid(cmdline: &str, btid: &str) -> bool {
-    let lower = cmdline.to_ascii_lowercase();
-    ["-b ", "browsertrackerid:"].iter().any(|key| {
-        lower.match_indices(key).any(|(i, _)| {
-            let rest = &lower[i + key.len()..];
-            let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-            &rest[..digits] == btid
-        })
-    })
+    btids(cmdline).any(|b| b == btid)
+}
+
+/// The BrowserTrackerID a client was started with, if its command line carries one.
+pub fn btid_of(cmdline: &str) -> Option<String> {
+    btids(cmdline).next()
+}
+
+/// Logical CPUs of the machine (CPU % scaling, the affinity picker).
+pub fn cpus() -> u32 {
+    std::thread::available_parallelism().map_or(1, |n| n.get() as u32)
 }
 
 fn system() -> AppResult<System> {
     System::new().map_err(|e| AppError::new("process_list", e.to_string()))
+}
+
+pub(crate) fn cmdline(p: &sysinfo::Process) -> String {
+    let cmd: Vec<_> = p.cmd().iter().map(|a| a.to_string_lossy()).collect();
+    cmd.join(" ")
 }
 
 /// `exe` processes among `which` whose command line carries `btid`, with the refreshed process table.
@@ -43,10 +82,7 @@ fn matching(which: ProcessesToUpdate<'_>, exe: &str, btid: &str) -> AppResult<(S
     let pids = sys
         .processes()
         .values()
-        .filter(|p| {
-            let cmd: Vec<_> = p.cmd().iter().map(|a| a.to_string_lossy()).collect();
-            p.name().eq_ignore_ascii_case(exe) && has_btid(&cmd.join(" "), btid)
-        })
+        .filter(|p| p.name().eq_ignore_ascii_case(exe) && has_btid(&cmdline(p), btid))
         .map(|p| p.pid())
         .collect();
     Ok((sys, pids))
@@ -61,15 +97,12 @@ pub fn find(exe: &str, btid: &str) -> AppResult<Vec<u32>> {
         .collect())
 }
 
-unsafe extern "system" fn post_close(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    // SAFETY: `lparam` is the `&[u32]` passed by `close`, alive for the whole `EnumWindows` call.
-    let pids = unsafe { &*(lparam.0 as *const &[u32]) };
-    let mut pid = 0;
-    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
-    if pids.contains(&pid) {
+/// Asks every top-level window of `pids` to close (`WM_CLOSE`, as upstream's `CloseMainWindow`).
+pub(crate) fn post_close(pids: &[u32]) {
+    for (_, hwnd) in window::top_windows(pids) {
+        // SAFETY: posting a message to a window handle just enumerated; a stale handle only fails the call.
         let _ = unsafe { PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) };
     }
-    true.into()
 }
 
 /// Closes the `exe` clients started for `btid`: asks their windows to close, waits a moment, then kills those that
@@ -79,9 +112,7 @@ pub fn close(exe: &str, btid: &str) -> AppResult<()> {
     if pids.is_empty() {
         return Ok(());
     }
-    let list: &[u32] = &pids;
-    // SAFETY: the callback only reads `list` through the pointer, during this call.
-    let _ = unsafe { EnumWindows(Some(post_close), LPARAM(&list as *const &[u32] as isize)) };
+    post_close(&pids);
     std::thread::sleep(CLOSE_GRACE);
     let ids: Vec<Pid> = pids.iter().map(|&p| Pid::from_u32(p)).collect();
     let (sys, still) = matching(ProcessesToUpdate::Some(&ids), exe, btid)?;
@@ -123,6 +154,17 @@ mod tests {
         assert!(!has_btid("x -b 1234567890123", "123456789012"));
         assert!(!has_btid("x -b 12345678901", "123456789012"));
         assert!(!has_btid("x", "123456789012"));
+    }
+
+    #[test]
+    fn btid_of_reads_either_form() {
+        assert_eq!(btid_of("x --app -t T -b 42 --rloc").as_deref(), Some("42"));
+        assert_eq!(
+            btid_of("x roblox-player:1+BrowserTrackerId:77+gameLocale:en").as_deref(),
+            Some("77")
+        );
+        assert_eq!(btid_of("x -b -t T"), None);
+        assert_eq!(btid_of(""), None);
     }
 
     #[test]

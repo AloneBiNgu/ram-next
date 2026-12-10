@@ -1,13 +1,12 @@
 //! Servers page: public server lists, small-server and player scans, regions, game search, universes, outfits.
 //! Joining goes through `launch_join` with a JobId target.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use ram_core::{
     AppError, AppResult,
     finder::Found,
     launch::games::{GameCard, GameDetails, Place},
     outfits::Outfit,
+    run::{OneRun, RunGuard},
     servers::{Page, RegionCache, Server, Sort, format_region},
     settings::Servers,
 };
@@ -25,27 +24,14 @@ const PROGRESS: &str = "servers://progress";
 
 #[derive(Default)]
 pub struct ServersState {
-    scanning: AtomicBool,
-    cancel: AtomicBool,
+    /// One scan (small servers, player finder) at a time.
+    scan: OneRun,
     regions: RegionCache,
 }
 
-/// Held while a scan runs; one scan at a time.
-struct Scan<'a>(&'a ServersState);
-
 impl ServersState {
-    fn begin(&self) -> AppResult<Scan<'_>> {
-        if self.scanning.swap(true, Ordering::SeqCst) {
-            return Err(AppError::new("scan_busy", "a server scan is already running"));
-        }
-        self.cancel.store(false, Ordering::SeqCst);
-        Ok(Scan(self))
-    }
-}
-
-impl Drop for Scan<'_> {
-    fn drop(&mut self) {
-        self.0.scanning.store(false, Ordering::SeqCst);
+    fn begin(&self) -> AppResult<RunGuard<'_>> {
+        self.scan.begin("scan_busy", "a server scan is already running")
     }
 }
 
@@ -84,7 +70,7 @@ pub async fn servers_small(
     let pages = cfg.finder_pages;
     roblox
         .0
-        .small_servers(place_id, cfg.small_server_max, pages, &state.cancel, |page| {
+        .small_servers(place_id, cfg.small_server_max, pages, &state.scan.cancel, |page| {
             let _ = app.emit(PROGRESS, Progress { page, pages });
         })
         .await
@@ -105,7 +91,7 @@ pub async fn servers_find(
     let _scan = state.begin()?;
     roblox
         .0
-        .find_player(cookie.expose(), &user, pages, &state.cancel, |page| {
+        .find_player(cookie.expose(), &user, pages, &state.scan.cancel, |page| {
             let _ = app.emit(PROGRESS, Progress { page, pages });
         })
         .await
@@ -114,7 +100,7 @@ pub async fn servers_find(
 /// Stops the running scan before its next page.
 #[tauri::command]
 pub fn servers_cancel(state: State<'_, ServersState>) -> AppResult<()> {
-    state.cancel.store(true, Ordering::SeqCst);
+    state.scan.stop();
     Ok(())
 }
 

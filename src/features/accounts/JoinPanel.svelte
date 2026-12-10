@@ -23,11 +23,11 @@
     gameInfo,
     gameName,
     toggleFavorite,
-    errorText,
     type GameInfo,
     type JoinInput,
     type Step,
   } from "./launch.svelte";
+  import { errorText } from "../../lib/errors";
 
   let { selected }: { selected: Account[] } = $props();
 
@@ -211,8 +211,8 @@
           <li>
             <StateGlyph state={STEP_GLYPH[p.step]} size={12} />
             <span class="nm priv">{a.username}</span>
-            <span class="st" class:err={p.step === "error"} title={p.error ? errorText(p.error) : undefined}>
-              {p.error ? errorText(p.error) : t(`join.step.${p.step}`)}
+            <span class="st" class:err={p.step === "error"} title={p.error ? errorText(p.error, "launch") : undefined}>
+              {p.error ? errorText(p.error, "launch") : t(`join.step.${p.step}`)}
             </span>
           </li>
         {/each}

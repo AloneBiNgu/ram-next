@@ -133,9 +133,6 @@
     align-items: center;
     gap: 8px;
   }
-  .ok {
-    color: var(--ok);
-  }
   .bad {
     color: var(--crit);
   }

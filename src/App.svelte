@@ -17,16 +17,19 @@
   import SettingsPage from "./features/settings/Page.svelte";
   import UnlockScreen from "./features/accounts/UnlockScreen.svelte";
   import AddMenu from "./features/accounts/AddMenu.svelte";
-  import { fixtureStats } from "./features/accounts/fixture";
   import { accounts, drag, selected, setGroup, view } from "./features/accounts/store.svelte";
   import { swatch } from "./features/accounts/format";
+  import { refreshPresence } from "./features/accounts/presence.svelte";
+  import { procs, setWatcher } from "./features/dashboard/procs.svelte";
+  import { gb } from "./features/dashboard/format";
+  import { showError } from "./lib/toast.svelte";
 
   const PAGES = { accounts: AccountsPage, dashboard: DashboardPage, servers: ServersPage, automation: AutomationPage, settings: SettingsPage };
   const NAV: { route: Route; icon: IconName; keys: string[]; badge?: () => number }[] = [
     { route: "accounts", icon: "users", keys: ["G", "A"], badge: () => accounts.list.length },
     { route: "dashboard", icon: "gauge", keys: ["G", "D"] },
     { route: "servers", icon: "server", keys: ["G", "S"] },
-    { route: "automation", icon: "bolt", keys: ["G", "T"], badge: () => fixtureStats.automations },
+    { route: "automation", icon: "bolt", keys: ["G", "T"] },
     { route: "settings", icon: "gear", keys: ["Ctrl", ","] },
   ];
   const Current = $derived(PAGES[nav.route]);
@@ -94,6 +97,15 @@
       { id: "app.tray", group: "app", icon: "tray", label: () => t("cmd.toTray"), run: toTray },
       { id: "app.theme", group: "app", icon: "sun", label: () => t("cmd.theme"), run: () => saveSettings({ theme: theme === "dark" ? "light" : "dark" }) },
       { id: "app.language", group: "app", icon: "languages", label: () => t("cmd.language"), run: () => saveSettings({ language: settings.language === "vi" ? "en" : "vi" }) },
+      { id: "procs.watcher", group: "app", icon: "eyeoff", label: () => t("procs.cmd.watcher"), run: () => setWatcher(!settings.watcher.enabled).catch((e) => showError("settings.saveFailed", e)) },
+      {
+        id: "procs.presence",
+        group: "app",
+        icon: "refresh",
+        label: () => t("procs.cmd.presence"),
+        disabled: () => !settings.accounts.show_presence,
+        run: () => refreshPresence().catch((e) => showError("accounts.actionFailed", e)),
+      },
     ]),
   );
 
@@ -182,8 +194,8 @@
   </div>
 
   <footer class="status">
-    <span>{t("status.clients", { n: fixtureStats.clients })}</span><span class="sep">•</span>
-    <span>{t("status.ram", { gb: fixtureStats.ramGb.toFixed(1) })}</span><span class="sep">•</span>
+    <span>{t("status.clients", { n: procs.summary.clients })}</span><span class="sep">•</span>
+    <span>{t("status.ram", { gb: gb(procs.summary.ramBytes, 1) })}</span><span class="sep">•</span>
     <span>{t("status.nexusOff")}</span><span class="sep">•</span>
     <span>{t("status.webapiOff")}</span>
     <span class="keys">

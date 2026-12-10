@@ -181,3 +181,44 @@ async fn unreachable_server_is_network_error() {
     assert!(matches!(err, RobloxError::Network(_)), "{err:?}");
     assert!(!format!("{err:?}").contains("SECRETVALUE123"));
 }
+
+#[tokio::test]
+async fn presence_batches_fifty_ids_per_request() {
+    let (server, client) = setup().await;
+    let ids: Vec<u64> = (1..=120).collect();
+    for chunk in ids.chunks(50) {
+        let presences: Vec<_> = chunk
+            .iter()
+            .map(|&id| {
+                serde_json::json!({"userPresenceType": if id == 7 { 2 } else { 1 }, "lastLocation": "Website",
+                "placeId": null, "rootPlaceId": null, "gameId": null, "universeId": null, "userId": id})
+            })
+            .collect();
+        Mock::given(method("POST"))
+            .and(path("/v1/presence/users"))
+            .and(header("cookie", format!(".ROBLOSECURITY={COOKIE}").as_str()))
+            .and(body_json(serde_json::json!({ "userIds": chunk })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "userPresences": presences })))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let got = client.presences(Some(COOKIE), &ids).await.unwrap();
+    assert_eq!(got.len(), 120);
+    assert_eq!(
+        got.iter().find(|p| p.user_id == 7).unwrap().user_presence_type,
+        ram_core::presence::IN_GAME
+    );
+    assert!(
+        client.presences(None, &[]).await.unwrap().is_empty(),
+        "no ids, no request"
+    );
+    // A refused batch is the caller's error (signed out here).
+    Mock::given(method("POST"))
+        .and(path("/v1/presence/users"))
+        .respond_with(ResponseTemplate::new(429))
+        .mount(&server)
+        .await;
+    let err = client.presences(None, &[999]).await.unwrap_err();
+    assert!(matches!(err, RobloxError::RateLimited { .. }), "{err:?}");
+}

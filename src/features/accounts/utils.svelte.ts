@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { SvelteMap } from "svelte/reactivity";
-import { isKey, t } from "../../lib/i18n/index.svelte";
+import { errorText } from "../../lib/errors";
 import type { AppError } from "./store.svelte";
 
 /** Mirrors `ram_core::utils::JoinPrivacy` (who may join the account in experiences). */
@@ -24,14 +24,6 @@ type CheckValue = { kind: "cookie"; valid: boolean } | { kind: "robux"; robux: n
 /** Mirrors `ram_core::bulk::CheckResult`. */
 type CheckResult = { accountId: number; check: Check; value: CheckValue | null; error: AppError | null };
 
-/** Error text for a utility or bulk failure; Roblox's own message fills `{msg}`. Never holds a cookie. */
-export function errorText(e: unknown): string {
-  const { code, message } = (e ?? {}) as Partial<AppError>;
-  const key = `utils.err.${code}`;
-  const msg = message ?? String(e);
-  return isKey(key) ? t(key, { msg }) : t("utils.err.other", { msg });
-}
-
 // Every command throws its AppError so the dialog can show it next to the action.
 export const overview = (accountId: number) => invoke<Overview>("utils_overview", { accountId });
 export const changePassword = (accountId: number, current: string, next: string) =>
@@ -41,7 +33,8 @@ export const changeEmail = (accountId: number, passwordTyped: string, email: str
 export const setPrivacy = (accountId: number, value: JoinPrivacy) => invoke<void>("utils_set_privacy", { accountId, value });
 export const pin = (accountId: number, action: PinAction, value: string) => invoke<PinStatus>("utils_pin", { accountId, action, pin: value });
 export const setDisplayName = (accountId: number, name: string) => invoke<void>("utils_set_display_name", { accountId, name });
-export const blocked = (accountId: number) => invoke<NamedUser[]>("utils_blocked", { accountId });
+/** Blocked users; `namesError` is set when the names could not be loaded (the ids still come back, unnamed). */
+export const blocked = (accountId: number) => invoke<{ users: NamedUser[]; namesError: AppError | null }>("utils_blocked", { accountId });
 export const block = (accountId: number, user: string, on: boolean) => invoke<void>("utils_block", { accountId, user, block: on });
 export const unblockAll = (accountId: number) => invoke<{ unblocked: number; failed: number[] }>("utils_unblock_all", { accountId });
 export const signOut = (accountId: number) => invoke<boolean>("utils_sign_out", { accountId });
@@ -67,7 +60,7 @@ function apply(results: CheckResult[]) {
     if (v?.kind === "cookie") row.cookie = v.valid;
     else if (v?.kind === "robux") row.robux = v.robux;
     else if (v?.kind === "limiteds") [row.limiteds, row.rap] = [v.count, v.rap];
-    if (r.error) row.error = errorText(r.error);
+    if (r.error) row.error = errorText(r.error, "utils");
     bulk.rows.set(r.accountId, row);
   }
 }

@@ -53,20 +53,42 @@ pub fn read_custom(path: &Path) -> AppResult<Flags> {
     object(path, &std::fs::read(path)?, "client_settings_custom_invalid")
 }
 
-/// Merges `custom` into `dir/ClientAppSettings.json` (its keys win, every other key stays), then sets the FPS flag
-/// when `fps` is given. A file that is not a JSON object is the user's: it is left alone (`client_settings_corrupt`).
-pub fn apply(dir: &Path, custom: Option<&Flags>, fps: Option<u32>) -> AppResult<()> {
+/// Reads `dir/ClientAppSettings.json` (missing = empty), lets `f` change it, writes it back. A file that is not a
+/// JSON object is the user's: it is left alone (`client_settings_corrupt`).
+fn edit(dir: &Path, f: impl FnOnce(&mut Flags)) -> AppResult<()> {
     let path = dir.join(FILE);
     let mut flags = match std::fs::read(&path) {
         Ok(b) => object(&path, &b, "client_settings_corrupt")?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Flags::new(),
         Err(e) => return Err(e.into()),
     };
-    flags.extend(custom.into_iter().flatten().map(|(k, v)| (k.clone(), v.clone())));
-    if let Some(fps) = fps {
-        flags.insert(FPS_FLAG.into(), fps.into());
-    }
+    f(&mut flags);
     crate::fsutil::write_atomic(&path, &serde_json::to_vec_pretty(&flags).expect("json map serialises"))
+}
+
+/// Merges `custom` into `dir/ClientAppSettings.json` (its keys win, every other key stays), then sets the FPS flag
+/// when `fps` is given.
+pub fn apply(dir: &Path, custom: Option<&Flags>, fps: Option<u32>) -> AppResult<()> {
+    edit(dir, |flags| {
+        flags.extend(custom.into_iter().flatten().map(|(k, v)| (k.clone(), v.clone())));
+        if let Some(fps) = fps {
+            flags.insert(FPS_FLAG.into(), fps.into());
+        }
+    })
+}
+
+/// Sets only the FPS flag (`None` removes it), every other key stays. Used between the launches of one batch where
+/// an account has its own FPS cap.
+pub fn set_fps(dir: &Path, fps: Option<u32>) -> AppResult<()> {
+    edit(dir, |flags| match fps {
+        Some(f) => _ = flags.insert(FPS_FLAG.into(), f.into()),
+        None => _ = flags.remove(FPS_FLAG),
+    })
+}
+
+/// The FPS flag's value in a flags file, if it is a number.
+pub fn fps_of(flags: &Flags) -> Option<u32> {
+    flags.get(FPS_FLAG)?.as_u64()?.try_into().ok()
 }
 
 #[cfg(test)]
@@ -143,6 +165,16 @@ mod tests {
         apply(&dir, Some(&custom), None).unwrap();
         let v: serde_json::Value = serde_json::from_slice(&fs::read(dir.join(FILE)).unwrap()).unwrap();
         assert_eq!(v[FPS_FLAG], 30);
+        assert_eq!(fps_of(&custom), Some(30));
+        set_fps(&dir, Some(25)).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&fs::read(dir.join(FILE)).unwrap()).unwrap();
+        assert_eq!((v[FPS_FLAG].as_u64(), v["Keep"].as_u64()), (Some(25), Some(1)));
+        set_fps(&dir, None).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&fs::read(dir.join(FILE)).unwrap()).unwrap();
+        assert!(
+            v.get(FPS_FLAG).is_none() && v["Added"] == true,
+            "only the FPS flag goes"
+        );
         fs::write(root.join("bad.json"), "[1]").unwrap();
         assert_eq!(
             read_custom(&root.join("bad.json")).unwrap_err().code,

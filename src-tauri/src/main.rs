@@ -38,6 +38,7 @@ fn main() {
         .manage(cmd::launch::LaunchState::default())
         .manage(cmd::servers::ServersState::default())
         .manage(cmd::utils::UtilsState::default())
+        .manage(cmd::procs::ProcsState::new())
         .invoke_handler(cmd::handler())
         .setup(|app| {
             cmd::login::sweep();
@@ -46,6 +47,7 @@ fn main() {
                 eprintln!("multi-instance: {e}");
             }
             cmd::utils::start_refresh_timer(app.handle().clone());
+            cmd::procs::start(app.handle().clone());
             shell::build_tray(app.handle())?;
             if let Err(e) = app.global_shortcut().register(SHOW_HOTKEY) {
                 eprintln!("hotkey {SHOW_HOTKEY}: {e}");

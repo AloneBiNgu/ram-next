@@ -1,7 +1,8 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { showError, showInfo } from "../../lib/toast.svelte";
-import { t, isKey, type Key } from "../../lib/i18n/index.svelte";
+import { t, type Key } from "../../lib/i18n/index.svelte";
+import { errorText } from "../../lib/errors";
 import type { AppError } from "./store.svelte";
 
 /** Mirrors `ram_core::launch::games::Game`; `name` is empty when Roblox did not tell. */
@@ -31,12 +32,6 @@ class Launch {
 }
 export const launch = new Launch();
 
-/** Error text for a backend error code, in the UI language; unknown codes show the backend's message. */
-export function errorText(e: AppError): string {
-  const key = `launch.err.${e.code}`;
-  return isKey(key) ? t(key) : e.message;
-}
-
 /** Display name of a game; Roblox did not always tell. */
 export const gameName = (g: Game) => g.name || t("join.placeFallback", { id: g.placeId });
 
@@ -48,7 +43,7 @@ export async function loadLaunch() {
     launch.progress[p.id] = { step: p.step, error: p.error };
   });
   await listen(RECENT, async () => (launch.recent = await invoke<Game[]>("games_recent")));
-  await listen<AppError>(WARNING, ({ payload }) => showError("launch.warning", { message: errorText(payload) }));
+  await listen<AppError>(WARNING, ({ payload }) => showError("launch.warning", { message: errorText(payload, "launch") }));
   [launch.recent, launch.favorites] = await Promise.all([invoke<Game[]>("games_recent"), invoke<Game[]>("games_favorites")]);
 }
 
@@ -58,7 +53,7 @@ async function run<T>(cmd: string, args: Record<string, unknown>, errKey: Key = 
   try {
     return { ok: true, value: await invoke<T>(cmd, args) };
   } catch (e) {
-    showError(errKey, { message: errorText(e as AppError) });
+    showError(errKey, { message: errorText(e, "launch") });
     return { ok: false };
   }
 }

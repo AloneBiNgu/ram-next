@@ -157,7 +157,6 @@ impl Client {
         self.csrf.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn once(
         &self,
         cookie: Option<&str>,

@@ -111,7 +111,7 @@ impl Default for Servers {
     }
 }
 
-/// Accounts page: cookie refresh and bulk checks.
+/// Accounts page: cookie refresh, bulk checks, presence.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Accounts {
@@ -121,6 +121,11 @@ pub struct Accounts {
     /// Pause between two accounts of a bulk check. 1 s keeps a 100-account run (3 calls each) under Roblox's limits
     /// in about two minutes; 429s are waited out anyway.
     pub bulk_spacing_ms: u32,
+    /// Online / in game / in Studio dot in the accounts table (upstream `[General] ShowPresence`, default on).
+    pub show_presence: bool,
+    /// Seconds between presence reads. Upstream wrote `PresenceUpdateRate=5` but its timer ran every 2 minutes and
+    /// never read the key; 120 s keeps that. One request per 50 accounts (Roblox allows 60 a minute).
+    pub presence_update_rate: u32,
 }
 
 impl Default for Accounts {
@@ -128,13 +133,74 @@ impl Default for Accounts {
         Self {
             auto_cookie_refresh: true,
             bulk_spacing_ms: 1000,
+            show_presence: true,
+            presence_update_rate: 120,
         }
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Upstream `[Watcher]` keys and defaults (`Forms/ServerList.cs`), except `enabled`, which stays off until the
+/// user turns it on. What each rule really checks: `procs::watcher`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Watcher {}
+pub struct Watcher {
+    pub enabled: bool,
+    /// Close a client that went back to the home menu (upstream "Exit if beta detected").
+    pub exit_on_beta: bool,
+    /// Close a client with no game connection for longer than `no_connection_timeout` s.
+    pub exit_if_no_connection: bool,
+    pub no_connection_timeout: u32,
+    /// Remember each account's window position and put its next client there.
+    pub save_window_positions: bool,
+    /// Home-menu check also requires the game's DataModel to have stopped.
+    pub verify_data_model: bool,
+    /// Never act on clients that were running before the watcher was turned on.
+    pub ignore_existing_processes: bool,
+    /// Close a client whose window title is not `expected_window_title`.
+    pub close_rbx_window_title: bool,
+    pub expected_window_title: String,
+    /// Close a client using less than `memory_low_value` MB (a stuck or crashed client).
+    pub close_rbx_memory: bool,
+    pub memory_low_value: u32,
+    /// Seconds between two watcher scans.
+    pub scan_interval: u32,
+    /// Upstream's log read period (ms); RAM Next reads the logs on each scan and keeps the key for imported settings.
+    pub read_interval: u32,
+}
+
+impl Default for Watcher {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            exit_on_beta: false,
+            exit_if_no_connection: false,
+            no_connection_timeout: 60,
+            save_window_positions: false,
+            verify_data_model: true,
+            ignore_existing_processes: true,
+            close_rbx_window_title: false,
+            expected_window_title: "Roblox".into(),
+            close_rbx_memory: false,
+            memory_low_value: 200,
+            scan_interval: 6,
+            read_interval: 250,
+        }
+    }
+}
+
+/// Processes page (new in RAM Next).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Processes {
+    /// Milliseconds between two refreshes of the Processes page while it is open.
+    pub tick_ms: u32,
+}
+
+impl Default for Processes {
+    fn default() -> Self {
+        Self { tick_ms: 1000 }
+    }
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -156,6 +222,7 @@ pub struct Settings {
     pub servers: Servers,
     pub accounts: Accounts,
     pub watcher: Watcher,
+    pub processes: Processes,
     pub webapi: WebApi,
     pub nexus: Nexus,
 }
@@ -172,6 +239,7 @@ impl Default for Settings {
             servers: Servers::default(),
             accounts: Accounts::default(),
             watcher: Watcher::default(),
+            processes: Processes::default(),
             webapi: WebApi::default(),
             nexus: Nexus::default(),
         }
@@ -297,6 +365,31 @@ mod tests {
         fs::write(&path, "language = \"fr\"\n").unwrap();
         assert_eq!(Settings::load(&path).unwrap(), Settings::default());
         assert!(path.with_extension("toml.bak").exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn watcher_keeps_upstream_defaults_but_starts_off() {
+        let dir = temp_dir("watcher");
+        let path = dir.join("settings.toml");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&path, "[watcher]\nscan_interval = 3\n").unwrap();
+        let s = Settings::load(&path).unwrap();
+        let w = &s.watcher;
+        assert!(!w.enabled, "off until the user turns it on");
+        assert_eq!(w.scan_interval, 3);
+        assert!(w.verify_data_model && w.ignore_existing_processes);
+        assert_eq!(
+            (
+                w.no_connection_timeout,
+                w.memory_low_value,
+                w.read_interval,
+                w.expected_window_title.as_str()
+            ),
+            (60, 200, 250, "Roblox")
+        );
+        assert_eq!(s.processes.tick_ms, 1000);
+        assert!(s.accounts.show_presence);
         let _ = fs::remove_dir_all(dir);
     }
 }

@@ -3,6 +3,7 @@
 pub mod accounts;
 pub mod launch;
 pub mod login;
+pub mod procs;
 pub mod roblox;
 pub mod servers;
 mod settings;
@@ -64,5 +65,15 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         utils::utils_join_group,
         utils::utils_cancel,
         utils::bulk_check,
+        procs::procs_list,
+        procs::procs_visible,
+        procs::procs_control,
+        procs::procs_rules_get,
+        procs::procs_rules_set,
+        procs::watcher_status,
+        procs::watcher_start,
+        procs::watcher_stop,
+        procs::presence_last,
+        procs::presence_refresh,
     ]
 }

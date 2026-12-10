@@ -2,7 +2,7 @@
 
 use std::{
     collections::HashMap,
-    path::{Path, PathBuf},
+    path::Path,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -17,10 +17,11 @@ use ram_core::{
     launch::{
         LaunchError, Target, btid, client_settings,
         games::{self, Game},
-        multi, procs, uri,
+        multi, uri,
         vip::{self, JoinInput},
     },
     paths,
+    procs::{self, rules::Rules},
     roblox::{Client, RobloxError},
     settings::Launch,
 };
@@ -31,6 +32,7 @@ use tokio::{task::JoinSet, time::sleep};
 
 use super::{
     accounts::{AccountsState, blocking, flush_async},
+    procs::ProcsState,
     roblox::{RobloxState, data_urls},
 };
 use crate::state::AppState;
@@ -92,26 +94,42 @@ pub fn apply_multi(app: &AppHandle, on: bool) -> AppResult<()> {
 
 /// FPS unlock / custom flags into every player install found. Never removes the FPS flag when off.
 /// Never blocks a join: each problem (a corrupt file in one folder, an unreadable custom file) comes back as a warning.
-fn patch_client_settings(cfg: &Launch) -> Vec<AppError> {
+/// Also returns the FPS flag value this patch leaves (FPS unlock, else the custom file's; `None` = no flag), restored
+/// between launches when some account of the batch has its own cap.
+fn patch_client_settings(cfg: &Launch) -> (Vec<AppError>, Option<u32>) {
     let custom_path = cfg.custom_client_settings.trim();
     if !cfg.unlock_fps && custom_path.is_empty() {
-        return Vec::new();
+        return (Vec::new(), None);
     }
-    let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) else {
-        return vec![AppError::new("io", "LOCALAPPDATA is not set")];
-    };
     let custom = match custom_path {
         "" => None,
         p => match client_settings::read_custom(Path::new(p)) {
             Ok(flags) => Some(flags),
-            Err(e) => return vec![e],
+            Err(e) => return (vec![e], None),
         },
     };
     let fps = cfg.unlock_fps.then_some(cfg.max_fps);
-    client_settings::targets(&local)
+    let base = fps.or_else(|| custom.as_ref().and_then(client_settings::fps_of));
+    let local = match paths::local_app_data() {
+        Ok(l) => l,
+        Err(e) => return (vec![e], base),
+    };
+    let warnings = client_settings::targets(&local)
         .iter()
         .filter_map(|dir| client_settings::apply(dir, custom.as_ref(), fps).err())
-        .collect()
+        .collect();
+    (warnings, base)
+}
+
+/// Writes one account's FPS (its own cap or the batch value) before it launches. Problems are warnings, as above.
+fn patch_account_fps(fps: Option<u32>) -> Vec<AppError> {
+    match paths::local_app_data() {
+        Ok(local) => client_settings::targets(&local)
+            .iter()
+            .filter_map(|dir| client_settings::set_fps(dir, fps).err())
+            .collect(),
+        Err(e) => vec![e],
+    }
 }
 
 struct Job {
@@ -119,6 +137,8 @@ struct Job {
     cookie: Secret,
     btid: String,
     input: JoinInput,
+    /// The account's own FPS cap (`procs::rules`).
+    fps: Option<u32>,
 }
 
 /// Loads what each account needs, giving accounts without a BrowserTrackerID a new one (persisted).
@@ -144,6 +164,7 @@ fn jobs(app: &AppHandle, ids: &[u64], target: &JoinInput) -> AppResult<Vec<Job>>
                 cookie: a.cookie.clone(),
                 btid,
                 input,
+                fps: Rules::from_fields(&a.fields).max_fps,
             });
         }
         Ok(out)
@@ -183,7 +204,8 @@ async fn player_uri(client: &Client, cfg: &Launch, job: &Job, target: &Target) -
 }
 
 /// Launches one account; returns the place it aimed at (for recent games, like upstream, even if the launch failed).
-async fn join_one(app: AppHandle, client: Arc<Client>, cfg: Launch, job: Job) -> Option<u64> {
+/// `fps` = the FPS flag to write first, when the batch has per-account caps.
+async fn join_one(app: AppHandle, client: Arc<Client>, cfg: Launch, job: Job, fps: Option<Option<u32>>) -> Option<u64> {
     emit(&app, job.id, Step::Ticket, None);
     let mut place = None;
     let result = async {
@@ -197,6 +219,11 @@ async fn join_one(app: AppHandle, client: Arc<Client>, cfg: Launch, job: Job) ->
             Ok(())
         });
         emit(&app, job.id, Step::Launching, None);
+        if let Some(f) = fps {
+            for w in blocking(move || Ok(patch_account_fps(f))).await? {
+                let _ = app.emit(WARNING, &w);
+            }
+        }
         let (close, btid) = (cfg.auto_close_last, job.btid.clone());
         blocking(move || {
             if close {
@@ -204,7 +231,10 @@ async fn join_one(app: AppHandle, client: Arc<Client>, cfg: Launch, job: Job) ->
             }
             procs::open_uri(&uri)
         })
-        .await
+        .await?;
+        // The processes loop applies the account's rules and window position as soon as the client shows up.
+        app.state::<ProcsState>().wake();
+        AppResult::Ok(())
     }
     .await;
     match result {
@@ -251,7 +281,7 @@ async fn record_recent(client: &Client, place: u64, max: u32) {
     .await;
 }
 
-async fn run_queue(app: AppHandle, cfg: Launch, jobs: Vec<Job>) {
+async fn run_queue(app: AppHandle, cfg: Launch, jobs: Vec<Job>, base_fps: Option<u32>) {
     let state = app.state::<LaunchState>();
     let client = app.state::<RobloxState>().0.clone();
     let mut set = JoinSet::new();
@@ -259,13 +289,16 @@ async fn run_queue(app: AppHandle, cfg: Launch, jobs: Vec<Job>) {
     let mut cancelled = false;
     let delay = Duration::from_secs(u64::from(cfg.join_delay_s));
     let n = jobs.len();
+    // Only a batch with a per-account cap rewrites the flag per launch (async joins may race on the file).
+    let base = jobs.iter().any(|j| j.fps.is_some()).then_some(base_fps);
     for (i, job) in jobs.into_iter().enumerate() {
         if cancelled || state.cancel.load(Ordering::SeqCst) {
             cancelled = true;
             emit(&app, job.id, Step::Cancelled, None);
             continue;
         }
-        let fut = join_one(app.clone(), client.clone(), cfg.clone(), job);
+        let fps = base.map(|b| job.fps.or(b));
+        let fut = join_one(app.clone(), client.clone(), cfg.clone(), job, fps);
         if cfg.async_join {
             set.spawn(fut);
         } else {
@@ -305,14 +338,15 @@ pub async fn launch_join(
             eprintln!("multi-instance: {e}");
         }
         let c = cfg.clone();
-        for w in blocking(move || Ok(patch_client_settings(&c))).await? {
+        let (warnings, base_fps) = blocking(move || Ok(patch_client_settings(&c))).await?;
+        for w in warnings {
             let _ = app.emit(WARNING, &w);
         }
         let jobs = jobs(&app, &ids, &target)?;
-        AppResult::Ok((cfg, jobs))
+        AppResult::Ok((cfg, jobs, base_fps))
     }
     .await;
-    let (cfg, jobs) = match started {
+    let (cfg, jobs, base_fps) = match started {
         Ok(v) => v,
         Err(e) => {
             launch.running.store(false, Ordering::SeqCst);
@@ -323,7 +357,7 @@ pub async fn launch_join(
     for j in &jobs {
         emit(&app, j.id, Step::Queued, None);
     }
-    tauri::async_runtime::spawn(run_queue(app.clone(), cfg, jobs));
+    tauri::async_runtime::spawn(run_queue(app.clone(), cfg, jobs, base_fps));
     Ok(())
 }
 

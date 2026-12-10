@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use crate::{AppError, AppResult};
+
 /// Env var that overrides the data directory (tests, portable setups).
 pub const DATA_ENV: &str = "RAM_NEXT_DATA";
 
@@ -35,4 +37,11 @@ pub fn recent_path() -> PathBuf {
 
 pub fn favorites_path() -> PathBuf {
     data_dir().join("favorites.json")
+}
+
+/// `%LOCALAPPDATA%`, where Roblox and the bootstrappers install and log.
+pub fn local_app_data() -> AppResult<PathBuf> {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .ok_or_else(|| AppError::new("io", "LOCALAPPDATA is not set"))
 }

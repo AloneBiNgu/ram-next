@@ -17,6 +17,7 @@ use crate::{
     AppError, AppResult,
     launch::{LaunchError, uri::encode},
     roblox::{Client, RobloxError},
+    run::{Patience, cancelled, nap, patient},
 };
 
 /// Pause between two server pages of one scan (upstream's finder waited 750 ms).
@@ -25,21 +26,6 @@ const PAGE_GAP: Duration = Duration::from_millis(750);
 /// (`x-ratelimit-limit: 3;w=60`, checked live 2026-12-11), so a long scan waits up to a minute per 3 pages.
 const RATE_WAITS: u32 = 8;
 const RATE_WAIT_CAP_S: u64 = 65;
-
-/// Sleeps `d`, returning early with `cancelled` when `cancel` is set.
-pub(crate) async fn nap(d: Duration, cancel: &AtomicBool) -> AppResult<()> {
-    let tick = Duration::from_millis(200);
-    let mut left = d;
-    while !left.is_zero() {
-        if cancel.load(Ordering::SeqCst) {
-            return Err(cancelled());
-        }
-        let step = left.min(tick);
-        tokio::time::sleep(step).await;
-        left -= step;
-    }
-    Ok(())
-}
 
 /// One public server. `playerTokens`/`players` still come back but are always empty (checked live 2026-12-11).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -85,11 +71,6 @@ pub enum Sort {
     Desc,
 }
 
-/// Thrown by scans when the user pressed cancel.
-pub fn cancelled() -> AppError {
-    AppError::new("cancelled", "cancelled")
-}
-
 impl Client {
     /// One page of 100 public servers. No cookie needed.
     /// Docs: https://games.roblox.com/docs/json/v1 (`GET /v1/games/{placeId}/servers/{serverType}`), checked live 2026-12-11:
@@ -124,22 +105,17 @@ impl Client {
         mut on_page: impl FnMut(u32, Vec<Server>) -> bool,
     ) -> AppResult<()> {
         let mut cursor = String::new();
-        let (mut n, mut waits) = (0, 0);
+        let mut n = 0;
+        // A long scan waits for the limit window instead of losing what it read.
+        let mut patience = Patience::new(RATE_WAITS, RATE_WAIT_CAP_S);
         while n < pages.max(1) {
             if cancel.load(Ordering::SeqCst) {
                 return Err(cancelled());
             }
-            let page = match self.list_servers(place, Sort::Asc, exclude_full, &cursor).await {
-                Ok(p) => p,
-                // A long scan waits for the limit window instead of losing what it read.
-                Err(RobloxError::RateLimited { retry_after }) if waits < RATE_WAITS => {
-                    waits += 1;
-                    let s = retry_after.unwrap_or(5).min(RATE_WAIT_CAP_S);
-                    nap(Duration::from_secs(s), cancel).await?;
-                    continue;
-                }
-                Err(e) => return Err(e.into()),
-            };
+            let page = patient(&mut patience, cancel, || {
+                self.list_servers(place, Sort::Asc, exclude_full, &cursor)
+            })
+            .await??;
             n += 1;
             if !on_page(n, page.data) || page.next_cursor.is_empty() {
                 break;
