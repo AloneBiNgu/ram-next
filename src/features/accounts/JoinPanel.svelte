@@ -5,7 +5,8 @@
   import Kbd from "../../lib/ui/Kbd.svelte";
   import Switch from "../../lib/ui/Switch.svelte";
   import Avatar from "../../lib/ui/Avatar.svelte";
-  import { accounts, type Account } from "./fixture";
+  import type { Account } from "./store.svelte";
+  import { swatch } from "./format";
 
   let { selected, placeInput = $bindable(null) }: { selected: Account[]; placeInput?: HTMLInputElement | null } = $props();
 
@@ -13,15 +14,14 @@
   let jobId = $state("");
   let vip = $state("");
   let shuffle = $state(true);
-  // shortcut: game name resolved from the fixture; S4 resolves it from the Roblox API.
-  const gameName = $derived(accounts.find((a) => String(a.placeId) === placeId.trim())?.game ?? undefined);
+  // shortcut: no game name tag until S4 resolves PlaceIds through the Roblox API.
 </script>
 
 <section class="sec">
   <h2>{t("join.title")}<span class="meta"><Kbd keys={["Ctrl", "J"]} /></span></h2>
   <div class="fld">
     <label for="join-place">{t("join.placeId")}</label>
-    <Input id="join-place" inputmode="numeric" bind:value={placeId} bind:ref={placeInput} tag={gameName} />
+    <Input id="join-place" inputmode="numeric" bind:value={placeId} bind:ref={placeInput} />
   </div>
   <div class="fld">
     <label for="join-job">{t("join.jobId")}</label>
@@ -38,7 +38,7 @@
   <Button variant="join" icon="play" disabled={!selected.length || !placeId.trim()}>
     {t("join.button", { n: selected.length })}
     <span class="stack">
-      {#each selected.slice(0, 3) as a (a.userId)}<Avatar name={a.name} color={a.color} size="sm" />{/each}
+      {#each selected.slice(0, 3) as a (a.userId)}<Avatar name={a.username} color={swatch(a.userId)} size="sm" />{/each}
     </span>
   </Button>
 </section>

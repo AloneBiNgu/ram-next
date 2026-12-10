@@ -3,10 +3,11 @@
   import Button from "../../lib/ui/Button.svelte";
   import StateGlyph from "../../lib/ui/StateGlyph.svelte";
   import Avatar from "../../lib/ui/Avatar.svelte";
-  import type { Account } from "./fixture";
-  import { duration, midTrim, minutesAgo } from "./format";
+  import type { Account } from "./store.svelte";
+  import { minutesAgo, minutesSince, swatch } from "./format";
 
-  let { account, position, total }: { account: Account | null; position: number; total: number } = $props();
+  type Props = { account: Account | null; position: number; total: number; oncopycookie: () => void; onnote: () => void };
+  let { account, position, total, oncopycookie, onnote }: Props = $props();
   const groupDigits = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 </script>
 
@@ -14,36 +15,30 @@
   <h2>{t("detail.title")}{#if position > 0}<span class="meta">{t("detail.position", { i: position, n: total })}</span>{/if}</h2>
   {#if account}
     {@const a = account}
+    {@const last = minutesSince(a.lastUse)}
     <div class="dhead">
-      <Avatar name={a.name} color={a.color} size="lg" />
+      <Avatar name={a.username} color={swatch(a.userId)} size="lg" />
       <div>
-        <div class="nm priv">{a.name}</div>
-        <div class="al">“{a.alias}” · <span class="priv">UserId {groupDigits(a.userId)}</span></div>
+        <div class="nm priv">{a.username}</div>
+        <div class="al">{#if a.alias}“{a.alias}” · {/if}<span class="priv">UserId {groupDigits(a.userId)}</span></div>
       </div>
     </div>
     <dl>
       <dt>{t("detail.state")}</dt>
-      <dd><span class="st"><StateGlyph state={a.state} />{t(`state.${a.state}`)}{#if a.sessionMin != null} · {duration(a.sessionMin)}{/if}</span></dd>
-      <dt>{t("detail.game")}</dt>
-      <dd>{a.game ?? "—"}{#if a.placeId}<span class="t3"> · {a.placeId}</span>{/if}</dd>
-      <dt>{t("detail.jobId")}</dt>
-      <dd><span class="mono" title={a.jobId ?? undefined}>{a.jobId ? midTrim(a.jobId) : "—"}</span></dd>
-      <dt>{t("detail.resources")}</dt>
-      <dd>{a.cpu != null && a.ramMb != null ? t("detail.resourcesValue", { cpu: a.cpu.toFixed(1), ram: a.ramMb }) : "—"}</dd>
-      <dt>{t("detail.limits")}</dt>
-      <dd>{t("detail.limitsValue", { ram: a.ramLimitMb, fps: a.fpsCap })}</dd>
+      <dd><span class="st"><StateGlyph state="idle" />{t("state.idle")}</span></dd>
+      <dt>{t("detail.lastUsed")}</dt>
+      <dd>{last == null ? t("time.never") : minutesAgo(last)}</dd>
       <dt>{t("detail.cookie")}</dt>
-      <dd>
-        {#if a.state === "expired"}<span class="bad">{t("detail.cookieBad")}</span>{:else}<span class="ok">{t("detail.cookieOk")}</span>{/if}
-        <span class="t3"> · {t("detail.checked", { when: minutesAgo(a.cookieCheckedMin) })}</span>
-      </dd>
+      <dd>{#if a.valid}<span class="ok">{t("detail.cookieOk")}</span>{:else}<span class="bad">{t("detail.cookieBad")}</span>{/if}</dd>
       <dt>{t("detail.group")}</dt>
-      <dd>{a.group}</dd>
+      <dd>{a.groupTitle}</dd>
+      <dt>{t("detail.description")}</dt>
+      <dd class:t3={!a.description} title={a.description || undefined}>{a.description || "—"}</dd>
     </dl>
     <div class="acts">
       <Button variant="raised" icon="globe">{t("detail.openBrowser")}</Button>
-      <Button variant="raised" icon="copy">{t("detail.copyCookie")}</Button>
-      <Button icon="note">{t("detail.note")}</Button>
+      <Button variant="raised" icon="copy" onclick={oncopycookie}>{t("detail.copyCookie")}</Button>
+      <Button icon="note" onclick={onnote}>{t("detail.note")}</Button>
     </div>
   {:else}
     <p class="t3">{t("detail.none")}</p>
@@ -107,10 +102,6 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-  }
-  .mono {
-    font: 12px var(--mono);
-    color: var(--t2);
   }
   .ok {
     color: var(--ok);

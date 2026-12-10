@@ -1,12 +1,22 @@
 <script lang="ts">
-  import { Command, Dialog } from "bits-ui";
+  import { Command } from "bits-ui";
+  import Dialog from "./ui/Dialog.svelte";
   import { GROUPS, palette, registry, type Command as Cmd } from "./commands.svelte";
   import { t } from "./i18n/index.svelte";
   import Icon from "./ui/Icon.svelte";
   import Kbd from "./ui/Kbd.svelte";
   import Avatar from "./ui/Avatar.svelte";
 
-  const groups = $derived(GROUPS.map((g) => ({ g, items: registry.list.filter((c) => c.group === g) })).filter((x) => x.items.length));
+  let query = $state("");
+  // Account entries only show once something is typed, so the menu opens on commands.
+  const groups = $derived(
+    GROUPS.filter((g) => g !== "accounts" || query.trim())
+      .map((g) => ({ g, items: registry.list.filter((c) => c.group === g) }))
+      .filter((x) => x.items.length),
+  );
+  $effect(() => {
+    if (!palette.open) query = "";
+  });
 
   function run(c: Cmd) {
     palette.open = false;
@@ -14,11 +24,8 @@
   }
 </script>
 
-<Dialog.Root bind:open={palette.open}>
-  <Dialog.Portal>
-    <Dialog.Overlay class="scrim" />
-    <Dialog.Content class="pal" aria-label={t("palette.label")}>
-      <Command.Root loop>
+<Dialog bind:open={palette.open} label={t("palette.label")} width={640} top={92} bare class="pal">
+  <Command.Root loop>
         {#if palette.context}
           <div class="ctx">
             <span class="chip">
@@ -29,7 +36,7 @@
             </span>
           </div>
         {/if}
-        <div class="q"><Command.Input placeholder={t("palette.placeholder")} aria-label={t("palette.label")} /></div>
+        <div class="q"><Command.Input bind:value={query} placeholder={t("palette.placeholder")} aria-label={t("palette.label")} /></div>
         <Command.List class="lst">
           <Command.Viewport>
             <Command.Empty class="empty">{t("palette.empty")}</Command.Empty>
@@ -57,46 +64,9 @@
         <span><Kbd size="sm" keys={["Enter"]} /> {t("palette.run")}</span>
         <span><Kbd size="sm" keys={["Esc"]} /> {t("palette.close")}</span>
       </div>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+</Dialog>
 
 <style>
-  :global(.scrim) {
-    position: fixed;
-    inset: 0;
-    background: var(--scrim);
-    z-index: 10;
-    animation: fade var(--t-menu-in) var(--eoq);
-  }
-  :global(.pal) {
-    position: fixed;
-    top: 92px;
-    left: calc(50% + 106px);
-    transform: translateX(-50%);
-    width: 640px;
-    background: var(--pop);
-    backdrop-filter: blur(20px);
-    border-radius: var(--r-card);
-    box-shadow: var(--pop-shadow);
-    z-index: 11;
-    overflow: hidden;
-    animation: enter var(--t-menu-in) var(--eoq);
-  }
-  :global(.pal:focus-visible) {
-    outline: none;
-  }
-  @keyframes fade {
-    from {
-      opacity: 0;
-    }
-  }
-  @keyframes enter {
-    from {
-      opacity: 0;
-      transform: translate(-50%, -4px);
-    }
-  }
   .ctx {
     display: flex;
     padding: 12px 14px 0;
@@ -162,7 +132,7 @@
     height: 36px;
     margin: 0 6px;
     padding: 0 10px 0 12px;
-    border-radius: 8px;
+    border-radius: var(--r-item);
     color: var(--t2);
     cursor: default;
   }

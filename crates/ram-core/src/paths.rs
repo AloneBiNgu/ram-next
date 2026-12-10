@@ -15,3 +15,7 @@ pub fn data_dir() -> PathBuf {
 pub fn settings_path() -> PathBuf {
     data_dir().join("settings.toml")
 }
+
+pub fn store_path() -> PathBuf {
+    data_dir().join("accounts.dat")
+}

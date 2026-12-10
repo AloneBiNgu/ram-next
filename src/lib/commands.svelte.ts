@@ -1,7 +1,7 @@
 import { untrack } from "svelte";
 import type { IconName } from "./ui/Icon.svelte";
 
-export const GROUPS = ["selection", "goto", "app"] as const;
+export const GROUPS = ["selection", "accounts", "goto", "app"] as const;
 export type CommandGroup = (typeof GROUPS)[number];
 
 export type Command = {

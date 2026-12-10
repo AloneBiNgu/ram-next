@@ -64,6 +64,17 @@
   --crit-line: rgba(238, 109, 98, 0.5);
   --crit-tint: rgba(238, 109, 98, 0.14);
   --info: #8fb1d9;
+  /* identity swatches (avatars, group marks); picked by a stable hash, ink is --avatar-ink */
+  --swatch-0: #c9a27e;
+  --swatch-1: #8fb39a;
+  --swatch-2: #9fa6c9;
+  --swatch-3: #bfa596;
+  --swatch-4: #d4b48c;
+  --swatch-5: #a3bf9b;
+  --swatch-6: #93a9c4;
+  --swatch-7: #b0a9cf;
+  --swatch-8: #8fc0b8;
+  --swatch-9: #b7c48f;
 
   --ui: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Inter", system-ui, sans-serif;
   --disp: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", "Inter", system-ui, sans-serif;
@@ -142,4 +153,14 @@
   --crit-line: rgba(210, 69, 58, 0.5);
   --crit-tint: rgba(210, 69, 58, 0.1);
   --info: #3f74b5;
+  --swatch-0: #c49870;
+  --swatch-1: #84ab90;
+  --swatch-2: #959dc4;
+  --swatch-3: #b89b8a;
+  --swatch-4: #cdab7e;
+  --swatch-5: #98b78f;
+  --swatch-6: #88a0bf;
+  --swatch-7: #a79fca;
+  --swatch-8: #83b8af;
+  --swatch-9: #adbc82;
 }

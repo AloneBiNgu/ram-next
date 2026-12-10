@@ -4,6 +4,7 @@
   import Page from "../../lib/ui/Page.svelte";
   import Tabs from "../../lib/ui/Tabs.svelte";
   import Switch from "../../lib/ui/Switch.svelte";
+  import SecuritySettings from "../accounts/SecuritySettings.svelte";
 </script>
 
 <Page title={t("nav.settings")}>
@@ -39,6 +40,7 @@
       <div class="lbl"><span>{t("settings.streamer")}</span><small>{t("settings.streamerHint")}</small></div>
       <Switch checked={settings.streamer_mode} onCheckedChange={(v) => saveSettings({ streamer_mode: v })} label={t("settings.streamer")} />
     </div>
+    <SecuritySettings />
   </div>
 </Page>
 

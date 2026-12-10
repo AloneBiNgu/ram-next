@@ -4,11 +4,17 @@ import { mount } from "svelte";
 import App from "./App.svelte";
 import { loadSettings } from "./lib/settings.svelte";
 import { showError } from "./lib/toast.svelte";
+import { loadAccounts } from "./features/accounts/store.svelte";
 
 try {
   await loadSettings();
 } catch (e) {
   showError("settings.loadFailed", e);
+}
+try {
+  await loadAccounts();
+} catch (e) {
+  showError("accounts.loadFailed", e);
 }
 
 export default mount(App, { target: document.getElementById("app")! });

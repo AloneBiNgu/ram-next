@@ -1,11 +1,12 @@
 <script lang="ts">
+  import type { HTMLAttributes } from "svelte/elements";
   import Icon from "../Icon.svelte";
 
-  type Props = { name: string; color: string; count: number; collapsed?: boolean; toggleLabel: string; ontoggle?: () => void };
-  let { name, color, count, collapsed = false, toggleLabel, ontoggle }: Props = $props();
+  type Props = HTMLAttributes<HTMLDivElement> & { name: string; color: string; count: number; collapsed?: boolean; toggleLabel: string; ontoggle?: () => void };
+  let { name, color, count, collapsed = false, toggleLabel, ontoggle, ...rest }: Props = $props();
 </script>
 
-<div class="r band" role="row">
+<div class="r band" role="row" {...rest}>
   <span></span>
   <span class="lab" role="gridcell">
     <button class="caret" class:collapsed aria-expanded={!collapsed} aria-label={toggleLabel} onclick={ontoggle}><Icon name="down" size={10} /></button>

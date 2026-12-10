@@ -1,14 +1,22 @@
 <script lang="ts">
   import { t } from "../i18n/index.svelte";
   import { toast } from "../toast.svelte";
+  import Button from "./Button.svelte";
   import IconButton from "./IconButton.svelte";
   import StateGlyph from "./StateGlyph.svelte";
+
+  function undo() {
+    const run = toast.message?.undo;
+    toast.message = null;
+    run?.();
+  }
 </script>
 
 {#if toast.message}
-  <div class="toast" role="alert">
-    <StateGlyph state="expired" />
+  <div class="toast" role={toast.message.undo ? "status" : "alert"}>
+    {#if !toast.message.undo}<StateGlyph state="expired" />{/if}
     <p>{t(toast.message.key, toast.message.vars)}</p>
+    {#if toast.message.undo}<Button variant="raised" size="sm" onclick={undo}>{t("toast.undo")}</Button>{/if}
     <IconButton icon="x" size={12} label={t("toast.dismiss")} onclick={() => (toast.message = null)} />
   </div>
 {/if}
@@ -34,6 +42,9 @@
   }
   p {
     flex: 1;
+  }
+  .toast :global(.btn) {
+    margin: -3px 0;
   }
   .toast :global(.ib) {
     width: 22px;

@@ -29,7 +29,10 @@ fn main() {
                 })
                 .build(),
         )
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .manage(state::AppState::new(settings, settings_path))
+        .manage(cmd::accounts::AccountsState::load(paths::store_path()))
         .invoke_handler(cmd::handler())
         .setup(|app| {
             shell::build_tray(app.handle())?;
@@ -49,11 +52,11 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("failed to build RAM Next");
 
-    app.run(|_, event| {
+    app.run(|app, event| match event {
         // Closing the last window destroys its webview; the process lives on in the tray.
         // Explicit quits (tray "Thoát", close with close_to_tray off) carry an exit code.
-        if let RunEvent::ExitRequested { code: None, api, .. } = event {
-            api.prevent_exit();
-        }
+        RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+        RunEvent::Exit => app.state::<cmd::accounts::AccountsState>().flush(app),
+        _ => {}
     });
 }

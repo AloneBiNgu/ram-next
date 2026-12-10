@@ -10,23 +10,49 @@
   import Button from "./lib/ui/Button.svelte";
   import Kbd from "./lib/ui/Kbd.svelte";
   import Switch from "./lib/ui/Switch.svelte";
-  import AccountsPage from "./features/accounts/Page.svelte";
+  import AccountsPage, { openMove } from "./features/accounts/Page.svelte";
   import DashboardPage from "./features/dashboard/Page.svelte";
   import ServersPage from "./features/servers/Page.svelte";
   import AutomationPage from "./features/automation/Page.svelte";
   import SettingsPage from "./features/settings/Page.svelte";
-  import { accounts, groups, fixtureStats } from "./features/accounts/fixture";
+  import UnlockScreen from "./features/accounts/UnlockScreen.svelte";
+  import { fixtureStats } from "./features/accounts/fixture";
+  import { accounts, drag, selected, setGroup, view } from "./features/accounts/store.svelte";
+  import { swatch } from "./features/accounts/format";
 
   const PAGES = { accounts: AccountsPage, dashboard: DashboardPage, servers: ServersPage, automation: AutomationPage, settings: SettingsPage };
-  const NAV: { route: Route; icon: IconName; keys: string[]; badge?: number }[] = [
-    { route: "accounts", icon: "users", keys: ["G", "A"], badge: accounts.length },
+  const NAV: { route: Route; icon: IconName; keys: string[]; badge?: () => number }[] = [
+    { route: "accounts", icon: "users", keys: ["G", "A"], badge: () => accounts.list.length },
     { route: "dashboard", icon: "gauge", keys: ["G", "D"] },
     { route: "servers", icon: "server", keys: ["G", "S"] },
-    { route: "automation", icon: "bolt", keys: ["G", "T"], badge: fixtureStats.automations },
+    { route: "automation", icon: "bolt", keys: ["G", "T"], badge: () => fixtureStats.automations },
     { route: "settings", icon: "gear", keys: ["Ctrl", ","] },
   ];
   const Current = $derived(PAGES[nav.route]);
   let groupsOpen = $state(true);
+  let dropGroup: string | null = $state(null);
+  const sideGroups = $derived.by(() => {
+    const by = new Map<string, { name: string; title: string; rank: number; count: number }>();
+    for (const a of accounts.list) {
+      const g = by.get(a.group) ?? { name: a.group, title: a.groupTitle, rank: a.groupRank, count: 0 };
+      g.count++;
+      by.set(a.group, g);
+    }
+    return [...by.values()].sort((p, q) => p.rank - q.rank || p.title.localeCompare(q.title));
+  });
+
+  function showGroup(name: string) {
+    view.group = view.group === name ? null : name;
+    nav.route = "accounts";
+  }
+
+  function dropOnGroup(e: DragEvent, name: string) {
+    e.preventDefault();
+    const ids = drag.ids;
+    drag.ids = [];
+    dropGroup = null;
+    if (ids.length) setGroup(ids, name);
+  }
 
   // Theme: "system" follows Windows; the root attribute drives every token.
   let prefersDark = $state(matchMedia("(prefers-color-scheme: dark)").matches);
@@ -94,7 +120,7 @@
       {#each NAV as n (n.route)}
         <button class="item" aria-current={nav.route === n.route ? "page" : undefined} onclick={() => (nav.route = n.route)}>
           <span class="slot"><Icon name={n.icon} /></span>{t(`nav.${n.route}`)}
-          {#if n.badge}<span class="n">{n.badge}</span>{/if}
+          {#if n.badge?.()}<span class="n">{n.badge()}</span>{/if}
         </button>
       {/each}
     </nav>
@@ -102,14 +128,35 @@
       <button class="sec-toggle" aria-expanded={groupsOpen} onclick={() => (groupsOpen = !groupsOpen)}>
         {t("nav.groups")}<span class="caret" class:closed={!groupsOpen}><Icon name="down" size={10} /></span>
       </button>
-      <button class="add" title={t("nav.newGroup")} aria-label={t("nav.newGroup")}><Icon name="plus" size={12} /></button>
+      <button
+        class="add"
+        title={t("nav.newGroupHint")}
+        aria-label={t("nav.newGroupHint")}
+        disabled={!selected.size}
+        onclick={() => {
+          nav.route = "accounts";
+          openMove();
+        }}><Icon name="plus" size={12} /></button
+      >
     </div>
     {#if groupsOpen}
       <div class="grp">
-        {#each groups as g (g.name)}
-          <button class="item">
-            <span class="slot"><i class="swatch" style:background={g.color}></i></span>{g.name}
-            <span class="n">{accounts.filter((a) => a.group === g.name).length}</span>
+        {#each sideGroups as g (g.name)}
+          <button
+            class="item"
+            class:drop={dropGroup === g.name}
+            aria-pressed={view.group === g.name}
+            onclick={() => showGroup(g.name)}
+            ondragover={(e) => {
+              if (!drag.ids.length) return;
+              e.preventDefault();
+              dropGroup = g.name;
+            }}
+            ondragleave={() => dropGroup === g.name && (dropGroup = null)}
+            ondrop={(e) => dropOnGroup(e, g.name)}
+          >
+            <span class="slot"><i class="swatch" style:background={swatch(g.name)}></i></span>{g.title}
+            <span class="n">{g.count}</span>
           </button>
         {/each}
       </div>
@@ -130,7 +177,7 @@
       <span class="vr"></span>
       <Button variant="primary" icon="plus">{t("header.addAccount")}</Button>
     </header>
-    <Current />
+    {#if accounts.status.state === "locked"}<UnlockScreen />{:else}<Current />{/if}
   </div>
 
   <footer class="status">
@@ -213,6 +260,14 @@
   }
   .item[aria-current] {
     background: var(--o-5);
+    color: var(--t1);
+  }
+  .item[aria-pressed="true"] {
+    background: var(--o-5);
+    color: var(--t1);
+  }
+  .item.drop {
+    background: var(--clay-tint-hi);
     color: var(--t1);
   }
   .n {
